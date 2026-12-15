@@ -27,7 +27,7 @@ DOWN, UP, BOTH = 'down', 'up', 'both'
 EDGE_FIELDS = (
     'pk', 'source_type_id', 'source_id', 'target_type_id', 'target_id', 'origin', 'relationship_id',
     'rtype_id', 'label', 'reverse_label', 'impact', 'symmetric', 'status', 'criticality', 'color',
-    'group', 'group_min', 'link_count', 'note',
+    'group', 'group_min', 'link_count', 'note', 'hops',
 )
 
 

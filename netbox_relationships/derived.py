@@ -9,14 +9,13 @@ to refresh: which saved or deleted objects change which owners' edges
 
 Each edge has an EdgeSpec: its settings key (PLUGINS_CONFIG 'derived'),
 labels, impact and colour. One provider can produce more than one kind:
-network cables give "uplinks to", "is a peer of" or "connects to"
-(topology.py decides which).
+network cables give "uplinks to", "is a peer of", "connects to" or
+"is managed via" (topology.py decides which).
 """
 from collections import namedtuple
 
 from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
-from django.utils.translation import ngettext
 
 from . import topology
 from .choices import ImpactChoices
@@ -26,10 +25,14 @@ EdgeSpec = namedtuple('EdgeSpec', 'key label reverse_label impact symmetric colo
 #: (owner pk, source model, source pk, target model, target pk, spec), plus
 #: optional redundancy group (edges from one source with the same group back
 #: each other up; the source needs `group_min` of them), the number of
-#: physical links folded into the edge, and a note on where it comes from.
+#: physical links folded into the edge, a note on where it comes from, the
+#: owner's model when it is not the provider's, the hops the link runs
+#: through ("<ct>:<pk>", see topology.py) and a status ('' for active).
 Edge = namedtuple(
-    'Edge', 'owner_id source_model source_id target_model target_id spec group group_min link_count note',
-    defaults=('', 1, 1, ''),
+    'Edge',
+    'owner_id source_model source_id target_model target_id spec group group_min link_count note '
+    'owner_model hops status',
+    defaults=('', 1, 1, '', None, (), ''),
 )
 
 VM_RUNS_ON = EdgeSpec('vm_cluster', 'runs on', 'hosts', ImpactChoices.HARD, False, '6b7690')
@@ -38,6 +41,8 @@ SERVICE_ON = EdgeSpec('service_parent', 'runs on', 'hosts', ImpactChoices.HARD, 
 CONNECTS = EdgeSpec('cables', 'connects to', 'connects to', ImpactChoices.NONE, True, '9aa3b2')
 UPLINK = EdgeSpec('cables', 'uplinks to', 'is the uplink of', ImpactChoices.HARD, False, '3b82c4')
 PEER = EdgeSpec('cables', 'is a peer of', 'is a peer of', ImpactChoices.NONE, True, '607d8b')
+MANAGED_VIA = EdgeSpec('management', 'is managed via', 'manages', ImpactChoices.NONE, False, 'b0bec5')
+INSTALLED_IN = EdgeSpec('device_bays', 'is installed in', 'holds', ImpactChoices.HARD, False, '6b7690')
 POWERED_BY = EdgeSpec('power', 'is powered by', 'powers', ImpactChoices.HARD, False, 'e65100')
 FED_BY = EdgeSpec('power', 'is fed by', 'feeds', ImpactChoices.HARD, False, 'e65100')
 TERMINATES = EdgeSpec('circuits', 'terminates at', 'is a termination of', ImpactChoices.NONE, False, '9aa3b2')
@@ -58,6 +63,8 @@ class Provider:
     owner = None
     #: Specs this provider can produce.
     specs = ()
+    #: True when any change rebuilds all of its edges (see NetworkProvider).
+    whole = False
 
     @property
     def keys(self):
@@ -210,95 +217,70 @@ class VirtualChassisProvider(Provider):
             yield Edge(pk, 'dcim.virtualchassis', vc_id, 'dcim.device', pk, VC_RUNS_ON, group='members')
 
 
-class _UplinkProvider(Provider):
+class NetworkProvider(Provider):
     """
-    Network cables, read as whole cable paths (through patch panels) and
-    turned into uplinks, peer links or plain connections by topology.py.
-    Two providers share this code: one owns the links of devices that are
-    not in a virtual chassis, the other the links of virtual chassis.
+    Network cables, read as whole cable paths (through patch panels,
+    circuits and wireless links) for the whole network at once, and turned
+    into uplinks, peer links, plain connections or management links by
+    topology.py. Direction depends on every gateway and cable in the
+    network, so any change rebuilds all network links (once per
+    transaction, see signals.py) instead of only the owners that changed.
     """
-    specs = (UPLINK, PEER, CONNECTS)
-    #: topology node label this provider owns (DEVICE or CHASSIS).
-    node_label = None
-
-    def _ids(self, nodes):
-        return [pk for label, pk in nodes if label == self.node_label]
-
-    def _with_neighbours(self, nodes):
-        nodes = set(nodes)
-        return self._ids(nodes | topology.neighbours(nodes))
+    owner = 'dcim.device'
+    specs = (UPLINK, PEER, CONNECTS, MANAGED_VIA)
+    #: Rebuilt as a whole: signals.py schedules refresh_network() instead of refresh().
+    whole = True
 
     def watched(self):
-        def from_path(path):
-            # Both ends of a cable path: the interfaces' devices.
-            interface_ct = ContentType.objects.get_for_model(model('dcim.interface')).pk
-            interface_ids = []
-            for step in (path.path[:1] + path.path[-1:]) if path.path else ():
-                for node in step:
-                    ct_id, pk = node.split(':')
-                    if int(ct_id) == interface_ct:
-                        interface_ids.append(int(pk))
-            interfaces = model('dcim.interface').objects.filter(pk__in=interface_ids)
-            device_ids = interfaces.values_list('device_id', flat=True)
-            return self._ids(topology.nodes_of_devices(device_ids))
+        """
+        [(model label, test)]: saving or deleting such an object can add,
+        remove or turn around a network link, so all of them are worked out
+        again. `test(obj)` is True when the object matters (None: always).
+        """
+        def tags_that_matter(item):
+            # Tags on interfaces (uplink, downlink) and IP addresses (gateway) only.
+            return ContentType.objects.get_for_id(item.content_type_id).model in ('interface', 'ipaddress')
 
-        def from_device(device):
-            # A role or chassis change can turn links of the neighbours around.
-            nodes = {(topology.DEVICE, device.pk)}
-            if device.virtual_chassis_id:
-                nodes.add((topology.CHASSIS, device.virtual_chassis_id))
-            return self._with_neighbours(nodes)
-
-        def from_tag(item):
-            # An uplink/downlink tag added to or removed from an interface.
-            interface = model('dcim.interface')
-            if item.content_type_id != ContentType.objects.get_for_model(interface).pk:
-                return []
-            device_ids = interface.objects.filter(pk=item.object_id).values_list('device_id', flat=True)
-            return self._with_neighbours(topology.nodes_of_devices(device_ids))
-
-        return [('dcim.cablepath', from_path), ('dcim.device', from_device), ('extras.taggeditem', from_tag)]
+        labels = (
+            'dcim.cablepath', 'dcim.cable', 'dcim.interface', 'dcim.device', 'dcim.virtualchassis',
+            'dcim.consoleport', 'ipam.ipaddress', 'ipam.fhrpgroupassignment', 'wireless.wirelesslink',
+        )
+        return [(label, None) for label in labels] + [('extras.taggeditem', tags_that_matter)]
 
     def build(self, ids=None):
-        if ids is None:
-            ids = self.owners().values_list('pk', flat=True)
-        nodes = {(self.node_label, pk) for pk in ids}
-        links = topology.Links(nodes)
-        for (node, other), link in links.collect().items():
-            if node[0] != self.node_label:
-                continue
-            direction = links.direction(node, other, link)
-            count = link['count']
-            note = ngettext('%(n)d cable', '%(n)d cables', count) % {'n': count}
-            if direction == 'needs':
-                yield Edge(node[1], node[0], node[1], other[0], other[1], UPLINK,
-                           group='uplinks', link_count=count, note=note)
-            elif other[0] == topology.CIRCUIT:
-                # A circuit owns nothing, so this end keeps every circuit link.
-                spec = UPLINK if direction == 'needed' else CONNECTS
-                if spec is UPLINK:
-                    yield Edge(node[1], other[0], other[1], node[0], node[1], spec, link_count=count, note=note)
-                else:
-                    yield Edge(node[1], node[0], node[1], other[0], other[1], spec, link_count=count, note=note)
-            elif direction in ('peer', 'connects') and topology.node_key(node) < topology.node_key(other):
+        network = topology.Network()
+        for link, direction in network.directed():
+            near, far = link.near, link.far
+            common = {
+                'link_count': 1, 'note': link.note, 'hops': tuple(link.hops),
+                'status': 'planned' if link.planned else '',
+            }
+            if direction == 'managed':
+                yield Edge(near[1], near[0], near[1], far[0], far[1], MANAGED_VIA, owner_model=near[0], **common)
+            elif direction == 'needs':
+                yield Edge(near[1], near[0], near[1], far[0], far[1], UPLINK, group='uplinks',
+                           owner_model=near[0], **common)
+            elif direction == 'needed':
+                yield Edge(far[1], far[0], far[1], near[0], near[1], UPLINK, group='uplinks',
+                           owner_model=far[0], **common)
+            else:
                 spec = PEER if direction == 'peer' else CONNECTS
-                yield Edge(node[1], node[0], node[1], other[0], other[1], spec, link_count=count, note=note)
-            # 'needed': the other end owns that link.
+                first, second = sorted((near, far), key=topology.node_key)
+                if first[0] == topology.CIRCUIT:
+                    first, second = second, first  # a circuit owns nothing
+                yield Edge(first[1], first[0], first[1], second[0], second[1], spec, owner_model=first[0], **common)
 
 
-class DeviceUplinkProvider(_UplinkProvider):
-    """Network links of devices that are not in a virtual chassis."""
-    owner = 'dcim.device'
-    node_label = topology.DEVICE
+class DeviceBayProvider(Provider):
+    """A device installed in another device's bay (a blade in its chassis) runs on that device."""
+    owner = 'dcim.devicebay'
+    specs = (INSTALLED_IN,)
 
-    def owners(self, ids=None):
-        return super().owners(ids).filter(virtual_chassis__isnull=True)
-
-
-class ChassisUplinkProvider(_UplinkProvider):
-    """Network links of virtual chassis (stacks and switch pairs), from all their members' cables."""
-    owner = 'dcim.virtualchassis'
-    node_label = topology.CHASSIS
+    def build(self, ids=None):
+        rows = self.owners(ids).filter(installed_device__isnull=False).values_list(
+            'pk', 'device_id', 'installed_device_id')
+        for pk, parent_id, child_id in rows:
+            yield Edge(pk, 'dcim.device', child_id, 'dcim.device', parent_id, INSTALLED_IN)
 
 
 class LogicalParentProvider(Provider):
@@ -357,12 +339,12 @@ class IPPrefixProvider(Provider):
                 yield Edge(ip.pk, 'ipam.ipaddress', ip.pk, 'ipam.prefix', prefix_id, IN_PREFIX)
 
 
-#: The providers that read network cables (rerun when the tiers change).
-UPLINK_PROVIDERS = (DeviceUplinkProvider(), ChassisUplinkProvider())
+#: The provider that reads network cables (rebuilt as a whole on any change).
+NETWORK = NetworkProvider()
 
 #: Every provider, in the order a rebuild runs them.
 PROVIDERS = (
     VMProvider(), ClusterHostProvider(), ServiceProvider(), PowerCableProvider(), PowerFeedProvider(),
-    CircuitProvider(), VirtualChassisProvider(), *UPLINK_PROVIDERS,
+    CircuitProvider(), VirtualChassisProvider(), NETWORK, DeviceBayProvider(),
     LogicalParentProvider(), PlacementProvider(), PrefixVLANProvider(), IPPrefixProvider(),
 )

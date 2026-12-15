@@ -15,6 +15,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from . import settings
+from .choices import StatusChoices
 from .constants import MANUAL
 from .derived import PROVIDERS
 from .models import EdgeIndex, Relationship
@@ -66,7 +67,6 @@ def sync_type(rtype):
 
 
 def _derived_rows(provider, ids=None):
-    owner_ct = _ct(provider.owner)
     rows = []
     for edge in provider.build(ids):
         spec = edge.spec
@@ -75,16 +75,33 @@ def _derived_rows(provider, ids=None):
         rows.append(EdgeIndex(
             source_type=_ct(edge.source_model), source_id=edge.source_id,
             target_type=_ct(edge.target_model), target_id=edge.target_id,
-            origin=spec.key, owner_type=owner_ct, owner_id=edge.owner_id,
+            origin=spec.key, owner_type=_ct(edge.owner_model or provider.owner), owner_id=edge.owner_id,
             label=spec.label, reverse_label=spec.reverse_label,
             impact=spec.impact, symmetric=spec.symmetric, color=spec.color,
             group=edge.group, group_min=edge.group_min, link_count=edge.link_count, note=edge.note[:200],
+            hops=list(edge.hops), status=edge.status or StatusChoices.ACTIVE,
         ))
     return rows
 
 
+#: The fields that make two index rows the same link (see refresh_network()).
+_SAME = (
+    'source_type_id', 'source_id', 'target_type_id', 'target_id', 'origin', 'owner_type_id', 'owner_id',
+    'label', 'impact', 'symmetric', 'group', 'status', 'note', 'hops',
+)
+
+
+def _signature(row):
+    values = [getattr(row, name) if not isinstance(row, dict) else row[name] for name in _SAME]
+    values[-1] = tuple(values[-1] or ())
+    return tuple(values)
+
+
 def refresh(provider, ids):
     """Rewrite the derived rows of these owners of `provider`."""
+    if provider.whole:
+        refresh_network()
+        return
     ids = [pk for pk in ids if pk]
     if not ids or not any(settings.derived_enabled(key) for key in provider.keys):
         return
@@ -121,17 +138,33 @@ def rebuild():
             EdgeIndex.objects.bulk_create(rows, batch_size=BATCH)
             for row in rows:
                 counts[row.origin] = counts.get(row.origin, 0) + 1
+        from .rules import RULE, rebuild_rows
+        rows = rebuild_rows()
+        EdgeIndex.objects.bulk_create(rows, batch_size=BATCH)
+        counts[RULE] = len(rows)
     logger.info('Rebuilt the relationship index: %s', counts)
     return counts
 
 
 def refresh_network():
     """
-    Rewrite every network cable link, after the tiers changed. Runs the two
-    uplink providers over all their owners; other links are left alone.
+    Work out every network link again (topology.py) and write only the
+    difference: rows that no longer exist are deleted, new ones added, the
+    rest left alone. Returns (added, removed).
     """
-    from .derived import UPLINK_PROVIDERS
+    from .derived import NETWORK
+    wanted = {_signature(row): row for row in _derived_rows(NETWORK)}
+    existing = EdgeIndex.objects.filter(origin__in=NETWORK.keys)
+    have = {}
+    stale = []
+    for row in existing.values('pk', *_SAME):
+        signature = _signature(row)
+        if signature in wanted and signature not in have:
+            have[signature] = row['pk']
+        else:
+            stale.append(row['pk'])
+    new = [row for signature, row in wanted.items() if signature not in have]
     with transaction.atomic():
-        for provider in UPLINK_PROVIDERS:
-            EdgeIndex.objects.filter(origin__in=provider.keys, owner_type=_ct(provider.owner)).delete()
-            EdgeIndex.objects.bulk_create(_derived_rows(provider), batch_size=BATCH)
+        EdgeIndex.objects.filter(pk__in=stale).delete()
+        EdgeIndex.objects.bulk_create(new, batch_size=BATCH)
+    return len(new), len(stale)

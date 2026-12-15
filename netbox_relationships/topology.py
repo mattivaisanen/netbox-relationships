@@ -1,39 +1,45 @@
 """
-Network links worked out from cable paths ("uplinks").
+Network links worked out from cable paths, for the whole network at once.
 
-NetBox stores a cable path for each interface: the interface at the far
-end, however many patch panels (front and rear ports) sit in between. This
-module turns those paths into links between network nodes:
+NetBox stores a traced cable path (CablePath) for every interface: every
+hop from the interface to the far end, through patch panels (front and
+rear ports), circuits and wireless links. This module reads those paths:
 
 - A node is a device, or its virtual chassis when it is a member of one
-  (a stack or a chassis pair acts as one switch).
-- Each node gets a tier from its device role (Network Tiers in the UI, or
-  the `network_tiers` setting; top of the network first). Devices with other roles are endpoints, below
-  the last tier. A circuit sits above every tier.
-- Between two nodes, the one in the lower tier "uplinks to" the one in the
-  higher tier: a hard dependency. Nodes in the same tier are peers, and
-  nodes with no tier "connect to" each other; neither carries impact.
-- An `uplink` tag on an interface says "this device needs the far end",
-  a `downlink` tag the reverse. Tags win over tiers.
-- All uplinks of one node form the redundancy group "uplinks": the node
-  keeps working while at least one of them does.
-- Several cables between the same two nodes become one link with a count.
-
-Each link is owned by the node that needs the other (or, for peers, the
-node with the lower key), so refreshing a node rewrites only the links it
-owns. A change anywhere refreshes the nodes at both ends (see watched()).
+  (a stack or a switch pair acts as one switch). A circuit is a node too
+  when only one of its ends is cabled.
+- Each path between two enabled interfaces gives one link, with its hops:
+  every cable, front and rear port, patch panel, circuit and wireless link
+  on the path, and the interfaces at both ends. Several cables between the
+  same two nodes (a LAG, parallel links) stay separate links in one
+  redundancy group, so losing one leaves the node at risk, not down.
+- Direction: the end that is fewer cable hops from a gateway device (see
+  gateways.py) is upstream. A component of the network with no gateway
+  counts from the devices that hold a circuit. Network tiers (device
+  roles), when set, win over distance; `uplink` / `downlink` interface
+  tags win over both. A link between nodes at the same distance (or the
+  same tier) is a peer link; with no way to tell, a plain connection.
+- Management-only interfaces and console ports give "is managed via"
+  links, with no impact (the `management` derived kind, off by default).
+- A link whose cables are all connected (or decommissioning) is active; a
+  planned cable anywhere on the path makes it planned. Disabled interfaces
+  and incomplete paths give no link (see gaps.py).
 """
-from collections import defaultdict
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
 
 from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
 
-from . import settings
+from . import gateways, settings
 
 DEVICE, CHASSIS, CIRCUIT = 'dcim.device', 'dcim.virtualchassis', 'circuits.circuit'
 
 #: Tier given to circuits: above the first configured tier.
 CIRCUIT_TIER = -1
+
+#: Pass-through ports: their device (a patch panel) is a hop of the path.
+PANEL_PORTS = ('dcim.frontport', 'dcim.rearport')
 
 
 def _model(label):
@@ -69,104 +75,262 @@ def tag_slugs():
     return settings.get('uplink_tag') or 'uplink', settings.get('downlink_tag') or 'downlink'
 
 
-class Links:
-    """
-    Links between nodes, read from cable paths. `nodes` is a set of
-    (model label, pk) with model DEVICE or CHASSIS.
-    """
+def node_key(node):
+    """Sort key for a node, so exactly one end owns a peer link."""
+    return _ct_id(node[0]), node[1]
 
-    def __init__(self, nodes):
-        self.nodes = set(nodes)
+
+def _reach(graph, starts):
+    """Every node connected to `starts` in `graph` ({node: {neighbours}})."""
+    found, queue = set(starts), deque(starts)
+    while queue:
+        for other in graph[queue.popleft()]:
+            if other not in found:
+                found.add(other)
+                queue.append(other)
+    return found
+
+
+def _spread(graph, distance, starts):
+    """Breadth-first from `starts` (in order of distance), filling in distance for nodes without one."""
+    queue = deque(starts)
+    while queue:
+        node = queue.popleft()
+        for other in graph[node]:
+            if other not in distance:
+                distance[other] = distance[node] + 1
+                queue.append(other)
+
+
+@dataclass
+class Link:
+    """One cable path between two nodes, seen from its near end."""
+    near: tuple
+    far: tuple
+    near_name: str
+    far_name: str
+    hops: list = field(default_factory=list)
+    planned: bool = False
+    #: Interface tags at each end: 'uplink' / 'downlink' slugs.
+    near_tags: set = field(default_factory=set)
+    far_tags: set = field(default_factory=set)
+    #: True for management-only interfaces and console ports.
+    management: bool = False
+
+    @property
+    def note(self):
+        return f'{self.near_name} → {self.far_name}' if self.far_name else self.near_name
+
+
+class Network:
+    """Every cable link in NetBox, read in a few queries and directed in memory."""
+
+    def __init__(self):
         self.tier_of_role = tiers()
         self.endpoints = bool(self.tier_of_role) and settings.get('tier_endpoints') is not False
+        self.links = []
+        self.roles = {}
+        self.distance = {}
 
     # -- reading NetBox ------------------------------------------------------
 
-    def _devices(self, nodes):
-        """{device pk: (node, role slug)} for every device inside `nodes`."""
+    def _nodes_of_devices(self, device_ids):
+        """{device pk: node} and fills self.roles (a chassis takes its highest-tier member's role)."""
         Device = _model(DEVICE)
-        device_ids = [pk for label, pk in nodes if label == DEVICE]
-        chassis_ids = [pk for label, pk in nodes if label == CHASSIS]
-        rows = Device.objects.filter(pk__in=device_ids) | Device.objects.filter(virtual_chassis_id__in=chassis_ids)
         found = {}
-        for pk, vc_id, role in rows.values_list('pk', 'virtual_chassis_id', 'role__slug'):
-            found[pk] = ((CHASSIS, vc_id) if vc_id else (DEVICE, pk), role)
+        for pk, vc_id, role in Device.objects.filter(pk__in=device_ids).values_list(
+                'pk', 'virtual_chassis_id', 'role__slug'):
+            node = (CHASSIS, vc_id) if vc_id else (DEVICE, pk)
+            found[pk] = node
+            current = self.roles.get(node)
+            if current is None or (self._tier_of(role) is not None and (
+                    self._tier_of(current) is None or self._tier_of(role) < self._tier_of(current))):
+                self.roles[node] = role
         return found
 
-    def _far_ends(self, interface_paths):
-        """{path pk: [(content type id, pk), ...]} of complete paths' far ends."""
+    def _paths(self, path_ids):
+        """{path pk: path} of complete paths: lists of "<ct>:<pk>" per step."""
         CablePath = _model('dcim.cablepath')
-        far = {}
-        rows = CablePath.objects.filter(pk__in=set(interface_paths.values()), is_complete=True)
-        for pk, path in rows.values_list('pk', 'path'):
-            ends = []
-            for node in path[-1] if path else []:
-                ct_id, obj_id = node.split(':')
-                ends.append((int(ct_id), int(obj_id)))
-            far[pk] = ends
-        return far
+        return dict(CablePath.objects.filter(pk__in=path_ids, is_complete=True).values_list('pk', 'path'))
+
+    def _hop_extras(self, paths):
+        """
+        Panels and circuits behind the ports on these paths, and the status
+        of every cable: ({port or termination node: extra node}, {cable pk: status}).
+        """
+        front, rear = _ct_id('dcim.frontport'), _ct_id('dcim.rearport')
+        term, cable_ct = _ct_id('circuits.circuittermination'), _ct_id('dcim.cable')
+        device_ct, circuit_ct = _ct_id(DEVICE), _ct_id(CIRCUIT)
+        wanted = defaultdict(set)
+        for path in paths.values():
+            for step in path:
+                for node in step:
+                    ct_id, pk = (int(part) for part in node.split(':'))
+                    if ct_id in (front, rear, term, cable_ct):
+                        wanted[ct_id].add(pk)
+        extra = {}
+        for ct_id, model in ((front, 'dcim.frontport'), (rear, 'dcim.rearport')):
+            for pk, device_id in _model(model).objects.filter(pk__in=wanted[ct_id]).values_list('pk', 'device_id'):
+                extra[f'{ct_id}:{pk}'] = f'{device_ct}:{device_id}'
+        for pk, circuit_id in _model('circuits.circuittermination').objects.filter(
+                pk__in=wanted[term]).values_list('pk', 'circuit_id'):
+            extra[f'{term}:{pk}'] = f'{circuit_ct}:{circuit_id}'
+        status = dict(_model('dcim.cable').objects.filter(pk__in=wanted[cable_ct]).values_list('pk', 'status'))
+        return extra, status, cable_ct
+
+    def _hops(self, path, far_node, extra):
+        """Every hop of `path` that matters to the link ending at `far_node` (the other far ends left out)."""
+        hops = []
+        last = len(path) - 1
+        for index, step in enumerate(path):
+            for node in step:
+                if index == last and len(step) > 1 and node != far_node:
+                    continue
+                hops.append(node)
+                if node in extra and extra[node] not in hops:
+                    hops.append(extra[node])
+        return hops
 
     def collect(self):
-        """
-        {(near node, far node): {'count', 'near_up', 'near_down', 'far_up',
-        'far_down', 'roles'}} for every cabled neighbour of self.nodes.
-        """
+        """Read every interface and console path into self.links."""
         Interface = _model('dcim.interface')
-        CircuitTermination = _model('circuits.circuittermination')
-        interface_ct, circuit_term_ct = _ct_id('dcim.interface'), _ct_id('circuits.circuittermination')
+        interface_ct, term_ct = _ct_id('dcim.interface'), _ct_id('circuits.circuittermination')
         up_tag, down_tag = tag_slugs()
+        manage = settings.derived_enabled('management')
 
-        mine = self._devices(self.nodes)
-        # Management-only (out-of-band) ports never make uplinks, at either end.
-        rows = Interface.objects.filter(device_id__in=mine, _path__isnull=False, mgmt_only=False)
-        near = {pk: (device_id, path_id) for pk, device_id, path_id in rows.values_list('pk', 'device_id', '_path_id')}
-        far_ends = self._far_ends({pk: path_id for pk, (_, path_id) in near.items()})
+        rows = list(Interface.objects.filter(_path__isnull=False).values_list(
+            'pk', 'device_id', '_path_id', 'enabled', 'mgmt_only', 'name'))
+        info = {pk: (device_id, enabled, mgmt, name) for pk, device_id, _p, enabled, mgmt, name in rows}
+        paths = self._paths({path_id for _pk, _d, path_id, *_rest in rows})
+        extra, cable_status, cable_ct = self._hop_extras(paths)
 
-        # Far interfaces and circuit terminations, resolved to nodes.
-        far_interfaces = {pk for ends in far_ends.values() for ct, pk in ends if ct == interface_ct}
-        far_terms = {pk for ends in far_ends.values() for ct, pk in ends if ct == circuit_term_ct}
-        far_device_of = dict(
-            Interface.objects.filter(pk__in=far_interfaces, mgmt_only=False).values_list('pk', 'device_id'))
-        circuit_of = dict(CircuitTermination.objects.filter(pk__in=far_terms).values_list('pk', 'circuit_id'))
-        theirs = self._devices({(DEVICE, pk) for pk in far_device_of.values()})
+        # Far circuit terminations: the circuit is the node.
+        far_terms = set()
+        for path in paths.values():
+            for node in path[-1] if path else ():
+                ct_id, pk = (int(part) for part in node.split(':'))
+                if ct_id == term_ct:
+                    far_terms.add(pk)
+        circuit_of = dict(_model('circuits.circuittermination').objects.filter(
+            pk__in=far_terms).values_list('pk', 'circuit_id'))
 
         tagged = defaultdict(set)
         for pk, slug in Interface.objects.filter(
-                pk__in=set(near) | far_interfaces, tags__slug__in=(up_tag, down_tag)).values_list('pk', 'tags__slug'):
+                _path__isnull=False, tags__slug__in=(up_tag, down_tag)).values_list('pk', 'tags__slug'):
             tagged[pk].add(slug)
 
-        self.roles = {node: role for node, role in list(mine.values()) + list(theirs.values())}
-        # A chassis takes the highest tier any member has.
-        for node, role in list(mine.values()) + list(theirs.values()):
-            if node[0] == CHASSIS:
-                current = self.roles.get(node)
-                if self._tier_of(role) is not None and (
-                        self._tier_of(current) is None or self._tier_of(role) < self._tier_of(current)):
-                    self.roles[node] = role
-
-        links = {}
-        for interface_id, (device_id, path_id) in near.items():
-            node = mine[device_id][0]
-            for ct, pk in far_ends.get(path_id, ()):
-                if ct == interface_ct and pk in far_device_of:
-                    other = theirs[far_device_of[pk]][0]
-                elif ct == circuit_term_ct and pk in circuit_of:
-                    other = (CIRCUIT, circuit_of[pk])
+        node_of = self._nodes_of_devices({device_id for device_id, *_rest in info.values()})
+        seen = set()
+        for pk, device_id, path_id, enabled, mgmt, name in rows:
+            path = paths.get(path_id)
+            if not path or not enabled:
+                continue
+            near = node_of[device_id]
+            for far_key in path[-1]:
+                ct_id, far_pk = (int(part) for part in far_key.split(':'))
+                if ct_id == interface_ct and far_pk in info:
+                    far_device, far_enabled, far_mgmt, far_name = info[far_pk]
+                    if not far_enabled:
+                        continue
+                    far = node_of[far_device]
+                    pair = frozenset((pk, far_pk))
+                    if pair in seen:
+                        continue  # the same cable path, already read from its other end
+                    seen.add(pair)
+                    is_mgmt = mgmt or far_mgmt
+                elif ct_id == term_ct and far_pk in circuit_of:
+                    far, far_name, is_mgmt = (CIRCUIT, circuit_of[far_pk]), '', mgmt
                 else:
                     continue
-                if other == node:
-                    continue  # a cable between two members of one stack
-                link = links.setdefault((node, other), {
-                    'count': 0, 'near_up': False, 'near_down': False, 'far_up': False, 'far_down': False,
-                })
-                link['count'] += 1
-                link['near_up'] |= up_tag in tagged[interface_id]
-                link['near_down'] |= down_tag in tagged[interface_id]
-                link['far_up'] |= ct == interface_ct and up_tag in tagged[pk]
-                link['far_down'] |= ct == interface_ct and down_tag in tagged[pk]
-        return links
+                if far == near or (is_mgmt and not manage):
+                    continue  # a cable inside one stack, or management links switched off
+                near_node, near_name, near_pk = near, name, pk
+                if ct_id == interface_ct and far_mgmt and not mgmt:
+                    # The device with the management port is the one managed: it is the near end.
+                    near_node, far, near_name, far_name, near_pk, far_pk = far, near, far_name, name, far_pk, pk
+                hops = self._hops(path, far_key, extra)
+                planned = any(
+                    cable_status.get(int(hop.split(':')[1])) == 'planned'
+                    for hop in hops if hop.startswith(f'{cable_ct}:')
+                )
+                self.links.append(Link(
+                    near=near_node, far=far, near_name=near_name, far_name=far_name, hops=hops, planned=planned,
+                    near_tags=tagged[near_pk] & {up_tag, down_tag},
+                    far_tags=tagged[far_pk] & {up_tag, down_tag} if ct_id == interface_ct else set(),
+                    management=is_mgmt,
+                ))
+        if manage:
+            self._collect_console(extra)
+        return self.links
+
+    def _collect_console(self, extra):
+        """Console ports cabled to a console server: the device is managed via the server."""
+        ConsolePort = _model('dcim.consoleport')
+        server_ct = _ct_id('dcim.consoleserverport')
+        rows = list(ConsolePort.objects.filter(_path__isnull=False).values_list('pk', 'device_id', '_path_id', 'name'))
+        paths = self._paths({path_id for _pk, _d, path_id, _n in rows})
+        more_extra, _status, _cable_ct = self._hop_extras(paths)
+        extra = {**extra, **more_extra}
+        far_ports = {}
+        for path in paths.values():
+            for node in path[-1]:
+                ct_id, pk = (int(part) for part in node.split(':'))
+                if ct_id == server_ct:
+                    far_ports[pk] = node
+        server_info = {
+            pk: (device_id, name) for pk, device_id, name in
+            _model('dcim.consoleserverport').objects.filter(pk__in=far_ports).values_list('pk', 'device_id', 'name')
+        }
+        node_of = self._nodes_of_devices(
+            {d for _pk, d, _p, _n in rows} | {d for d, _n in server_info.values()})
+        for _pk, device_id, path_id, name in rows:
+            for far_key in paths.get(path_id, [[]])[-1]:
+                ct_id, far_pk = (int(part) for part in far_key.split(':'))
+                if ct_id != server_ct or far_pk not in server_info:
+                    continue
+                far_device, far_name = server_info[far_pk]
+                if node_of[far_device] == node_of[device_id]:
+                    continue
+                self.links.append(Link(
+                    near=node_of[device_id], far=node_of[far_device], near_name=name, far_name=far_name,
+                    hops=self._hops(paths[path_id], far_key, extra), management=True,
+                ))
 
     # -- deciding direction --------------------------------------------------
+
+    def measure(self):
+        """
+        Cable hops from the nearest gateway device to every node
+        (self.distance), over active links. Nodes reached only through
+        planned cables get a distance too, counted after the active ones,
+        so a planned link still shows which way it will point.
+        """
+        active, everything = defaultdict(set), defaultdict(set)
+        circuit_nodes = set()
+        for link in self.links:
+            if link.management:
+                continue
+            if link.far[0] == CIRCUIT:
+                circuit_nodes.add(link.near)
+                continue
+            for graph in ((everything, active) if not link.planned else (everything,)):
+                graph[link.near].add(link.far)
+                graph[link.far].add(link.near)
+        anchors = gateways.anchor_nodes() & (set(everything) | circuit_nodes)
+        distance = {}
+        # Each connected part of the network starts from its gateways, or else from its circuits.
+        for start in list(everything) + list(circuit_nodes):
+            if start in distance:
+                continue
+            part = _reach(everything, [start])
+            seeds = (part & anchors) or (part & circuit_nodes)
+            for seed in seeds:
+                distance[seed] = 0
+            _spread(active, distance, seeds)
+            # Then whatever only planned cables reach, from the nearest node already counted.
+            _spread(everything, distance, sorted((n for n in part if n in distance), key=distance.get))
+        self.distance = distance
+        return distance
 
     def _tier_of(self, role):
         if role is None:
@@ -175,44 +339,39 @@ class Links:
             return self.tier_of_role[role]
         return len(self.tier_of_role) if self.endpoints else None
 
-    def tier(self, node):
+    def _explicit_tier(self, node):
         if node[0] == CIRCUIT:
             return CIRCUIT_TIER if self.tier_of_role else None
-        return self._tier_of(self.roles.get(node))
+        return self.tier_of_role.get(self.roles.get(node))
 
-    def direction(self, node, other, link):
+    def direction(self, link):
         """
-        'needs' (node needs other), 'needed' (other needs node), 'peer' (same
-        tier) or 'connects' (no tier known).
+        'needs' (near needs far), 'needed' (far needs near), 'peer' (same
+        level) or 'connects' (no way to tell).
         """
-        if link['near_up'] or link['far_down']:
+        up, down = tag_slugs()
+        if up in link.near_tags or down in link.far_tags:
             return 'needs'
-        if link['near_down'] or link['far_up']:
+        if down in link.near_tags or up in link.far_tags:
             return 'needed'
-        mine, theirs = self.tier(node), self.tier(other)
-        if mine is None or theirs is None:
-            return 'connects'
-        if mine == theirs:
-            return 'peer'
-        return 'needs' if mine > theirs else 'needed'
+        if link.far[0] == CIRCUIT:
+            return 'needs'  # a circuit is the way out of the network
+        # Tiers, when both ends are in one, are an explicit override.
+        mine, theirs = self._explicit_tier(link.near), self._explicit_tier(link.far)
+        if mine is not None and theirs is not None:
+            return 'peer' if mine == theirs else ('needs' if mine > theirs else 'needed')
+        # Distance from a gateway.
+        mine, theirs = self.distance.get(link.near), self.distance.get(link.far)
+        if mine is not None and theirs is not None:
+            return 'peer' if mine == theirs else ('needs' if mine > theirs else 'needed')
+        # Tiers with endpoints below the last tier.
+        mine, theirs = self._tier_of(self.roles.get(link.near)), self._tier_of(self.roles.get(link.far))
+        if mine is not None and theirs is not None:
+            return 'peer' if mine == theirs else ('needs' if mine > theirs else 'needed')
+        return 'connects'
 
-
-def node_key(node):
-    """Sort key for a node, so exactly one end owns a peer link."""
-    return _ct_id(node[0]), node[1]
-
-
-def nodes_of_devices(device_ids):
-    """The nodes (device or its chassis) the devices belong to."""
-    Device = _model(DEVICE)
-    nodes = set()
-    for pk, vc_id in Device.objects.filter(pk__in=device_ids).values_list('pk', 'virtual_chassis_id'):
-        nodes.add((CHASSIS, vc_id) if vc_id else (DEVICE, pk))
-    return nodes
-
-
-def neighbours(nodes):
-    """Nodes cabled to any of `nodes` (devices and chassis only)."""
-    return {other for (_node, other) in Links(nodes).collect() if other[0] != CIRCUIT}
-
-
+    def directed(self):
+        """[(link, direction)] for every link, reading NetBox once."""
+        self.collect()
+        self.measure()
+        return [(link, 'managed' if link.management else self.direction(link)) for link in self.links]

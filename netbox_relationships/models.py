@@ -6,12 +6,16 @@ The plugin's models.
 - LogicalService: a business service, application or external service,
   for things NetBox has no object for.
 - NetworkTier: a level of the network (core, edge...) made of device roles;
-  decides which end of a network cable needs the other.
+  optional: an override for which end of a network cable needs the other.
+- RelationshipRule: "every object matching a filter needs these objects",
+  for groups of objects that share a dependency. Its links are live.
 - EdgeIndex: every link in one narrow table, hand-made and derived from
   NetBox's own data. Internal: it is what graphs and impact analysis read.
 """
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
+from django.contrib.postgres.fields import ArrayField
+from django.contrib.postgres.indexes import GinIndex
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
@@ -26,6 +30,7 @@ from .choices import (
     CategoryChoices,
     CriticalityChoices,
     ImpactChoices,
+    RuleDirectionChoices,
     ServiceKindChoices,
     StatusChoices,
 )
@@ -259,6 +264,107 @@ class NetworkTier(OrganizationalModel):
         return reverse('plugins:netbox_relationships:networktier', args=[self.pk])
 
 
+class RelationshipRule(PrimaryModel):
+    """
+    Links every object that matches a filter to the same target objects,
+    such as "every device with role X at site Y needs the DNS servers".
+    The links are worked out live (origin "rule"): an object that starts
+    matching gets them, one that stops matching loses them.
+    """
+    name = models.CharField(verbose_name=_('name'), max_length=100, unique=True)
+    enabled = models.BooleanField(verbose_name=_('enabled'), default=True)
+    source_type = models.ForeignKey(
+        to='contenttypes.ContentType', on_delete=models.CASCADE, related_name='+', verbose_name=_('object type'),
+        help_text=_('The kind of objects the rule picks.'),
+    )
+    source_filter = models.CharField(
+        verbose_name=_('filter'), max_length=1000, blank=True,
+        help_text=_('Filters as in the address of the list view, such as "role=printer&site=hq". '
+                    'Empty: every object of the type.'),
+    )
+    direction = models.CharField(
+        verbose_name=_('direction'), max_length=10, choices=RuleDirectionChoices,
+        default=RuleDirectionChoices.NEEDS,
+    )
+    type = models.ForeignKey(
+        to=RelationshipType, on_delete=models.PROTECT, related_name='rules', verbose_name=_('relationship type'),
+    )
+    status = models.CharField(
+        verbose_name=_('status'), max_length=20, choices=StatusChoices, default=StatusChoices.ACTIVE,
+    )
+    criticality = models.CharField(
+        verbose_name=_('criticality'), max_length=10, choices=CriticalityChoices, default=CriticalityChoices.MEDIUM,
+    )
+    impact = models.CharField(
+        verbose_name=_('impact'), max_length=10, choices=ImpactChoices, blank=True,
+        help_text=_("What happens to an object when what it needs fails. Empty: the type's default."),
+    )
+    label = models.CharField(verbose_name=_('label'), max_length=100, blank=True)
+    group = models.CharField(
+        verbose_name=_('redundancy group'), max_length=50, blank=True,
+        help_text=_('With several targets: they back each other up.'),
+    )
+    group_min = models.PositiveSmallIntegerField(verbose_name=_('needs at least'), default=1)
+
+    clone_fields = ('source_type', 'direction', 'type', 'status', 'criticality', 'impact', 'group', 'group_min')
+
+    class Meta:
+        ordering = ('name',)
+        verbose_name = _('relationship rule')
+        verbose_name_plural = _('relationship rules')
+
+    def __str__(self):
+        return self.name
+
+    def get_absolute_url(self):
+        return reverse('plugins:netbox_relationships:relationshiprule', args=[self.pk])
+
+    def get_status_color(self):
+        return StatusChoices.colors.get(self.status)
+
+    def get_criticality_color(self):
+        return CriticalityChoices.colors.get(self.criticality)
+
+    @property
+    def effective_impact(self):
+        return self.impact or (self.type.impact if self.type_id else ImpactChoices.HARD)
+
+    @property
+    def targets(self):
+        """The rule's target objects (those that still exist)."""
+        return [t.target for t in self.rule_targets.all() if t.target is not None]
+
+    def clean(self):
+        super().clean()
+        # Imported here: rules.py reads NetBox's filter sets, which need the app registry.
+        from .rules import filter_error
+        if self.source_type_id:
+            error = filter_error(self.source_type.model_class(), self.source_filter)
+            if error:
+                raise ValidationError({'source_filter': error})
+
+
+class RuleTarget(models.Model):
+    """One target object of a rule. Edited with the rule; not change-logged on its own."""
+    rule = models.ForeignKey(to=RelationshipRule, on_delete=models.CASCADE, related_name='rule_targets')
+    target_type = models.ForeignKey(to='contenttypes.ContentType', on_delete=models.CASCADE, related_name='+')
+    target_id = models.PositiveBigIntegerField()
+    target = GenericForeignKey(ct_field='target_type', fk_field='target_id')
+
+    class Meta:
+        ordering = ('rule', 'target_type', 'target_id')
+        verbose_name = _('rule target')
+        verbose_name_plural = _('rule targets')
+        constraints = (
+            models.UniqueConstraint(fields=('rule', 'target_type', 'target_id'),
+                                    name='netbox_relationships_ruletarget_unique'),
+        )
+        indexes = (models.Index(fields=('target_type', 'target_id')),)
+
+    def __str__(self):
+        return f'{self.rule}: {self.target}'
+
+
 class EdgeIndex(models.Model):
     """
     One link between two objects, as graphs and impact analysis read it.
@@ -298,6 +404,11 @@ class EdgeIndex(models.Model):
     #: Free text shown with the edge: a relationship's label, or where a
     #: derived edge comes from.
     note = models.CharField(max_length=200, blank=True)
+    #: What the link runs through, as "<content type id>:<pk>" strings: for
+    #: a network link every cable, front and rear port, patch panel,
+    #: circuit and wireless link on its cable path, and the interfaces at
+    #: both ends. Failing any of them breaks the link (impact analysis).
+    hops = ArrayField(base_field=models.CharField(max_length=40), default=list, blank=True)
 
     class Meta:
         verbose_name = _('edge')
@@ -306,6 +417,7 @@ class EdgeIndex(models.Model):
             models.Index(fields=('source_type', 'source_id')),
             models.Index(fields=('target_type', 'target_id')),
             models.Index(fields=('origin', 'owner_type', 'owner_id')),
+            GinIndex(fields=('hops',), name='netbox_relationships_hops'),
         )
 
     def __str__(self):

@@ -28,10 +28,17 @@ class NetBoxRelationshipsConfig(PluginConfig):
         # Stop collecting objects after this many, so one request can't
         # load the whole database. The result then says it was cut short.
         'max_nodes': 1000,
-        # Device role slugs from the top of the network down, one list per
-        # tier: [['spine'], ['leaf']]. A cable between two
-        # tiers becomes "uplinks to" (the lower tier needs the higher one).
-        # Empty: cables carry no impact, as in 0.1.
+        # Network links point toward the gateway: the device holding an IP
+        # address with this tag (or an FHRP / VIP role) is the top of its
+        # part of the network. See docs/network.md.
+        'gateway_tag': 'gateway',
+        # Also treat the 'first' or 'last' usable address of each prefix
+        # as its gateway, when it exists in NetBox. None: off.
+        'gateway_position': None,
+        # Optional override: device role slugs from the top of the network
+        # down, one list per tier: [['spine'], ['leaf']]. Between two
+        # devices in tiers, the tiers decide the direction instead of the
+        # distance from a gateway.
         'network_tiers': [],
         # With tiers set, devices whose role is in no tier (servers,
         # firewalls, access points) sit below the last tier.
@@ -47,7 +54,9 @@ class NetBoxRelationshipsConfig(PluginConfig):
             'vm_cluster': True,       # VM runs on its cluster (and its device, if pinned)
             'cluster_hosts': True,    # cluster runs on its devices (needs at least one)
             'service_parent': True,   # service runs on its device or VM
-            'cables': True,           # network cables: uplinks, peers or plain connections (see network_tiers)
+            'cables': True,           # network cables: uplinks, peers or plain connections (see docs/network.md)
+            'management': False,      # management ports and console cables: "is managed via", no impact
+            'device_bays': True,      # device in another device's bay runs on that device
             'power': True,            # device powered by power feed / PDU; feed fed by panel
             'circuits': True,         # circuit terminates at site or provider network
             'virtual_chassis': True,  # virtual chassis runs on its members (needs at least one)

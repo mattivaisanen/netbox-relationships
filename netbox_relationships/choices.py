@@ -110,3 +110,14 @@ class ImpactStateChoices(ChoiceSet):
         (DEGRADED, _('Degraded'), 'orange'),
         (AT_RISK, _('At risk'), 'yellow'),
     )
+
+
+class RuleDirectionChoices(ChoiceSet):
+    """Which way a rule's links point."""
+    NEEDS = 'needs'
+    NEEDED_BY = 'needed_by'
+
+    CHOICES = (
+        (NEEDS, _('Matching objects need the targets')),
+        (NEEDED_BY, _('The targets need the matching objects')),
+    )

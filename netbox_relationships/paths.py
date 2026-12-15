@@ -9,13 +9,16 @@ impact analysis (redundancy groups included):
 
 - a single point of failure takes the object down on its own;
 - a "spare-less" object leaves it at risk: it keeps working, without its
-  spare.
+  spare;
+- shared cabling: a cable, port, patch panel or circuit that two
+  "redundant" links both run through, so losing it takes the object down
+  although each link's far end could be lost on its own.
 """
 from collections import defaultdict
 
 from . import settings
 from .choices import ImpactChoices, ImpactStateChoices, StatusChoices
-from .graph import DOWN, Filters, resolve, walk
+from .graph import DOWN, Filters, key, parse_key, resolve, walk
 from .impact import _RANK, _group_state, _over
 
 FAILED, AT_RISK = ImpactStateChoices.FAILED, ImpactStateChoices.AT_RISK
@@ -31,28 +34,38 @@ def _end(row, side):
 def simulate(rows, failed):
     """
     States of every node after `failed` fails, over the edge rows given
-    (all directed, all carrying impact). Pure: no queries.
+    (all directed, all carrying impact). `failed` may also be a hop of a
+    link (a cable, port, panel or circuit): the links through it break.
+    Pure: no queries.
     """
+    failed_key = key(*failed)
     by_target = defaultdict(list)
     groups = defaultdict(list)
+    cut = set()
     for row in rows:
         by_target[_end(row, 'target')].append(row)
         if row['group'] and row['impact'] == ImpactChoices.HARD:
             groups[(_end(row, 'source'), row['group'])].append(row)
+        if failed_key in (row.get('hops') or ()):
+            cut.add(row['pk'])
     state = {failed: FAILED}
+    pending = [row for row in rows if row['pk'] in cut]
     frontier = {failed}
-    while frontier:
+    while frontier or pending:
         changed = set()
-        for target in frontier:
-            for row in by_target[target]:
-                source = _end(row, 'source')
-                if row['group'] and row['impact'] == ImpactChoices.HARD:
-                    new, _why = _group_state(groups[(source, row['group'])], state)
-                else:
-                    new = _over(row['impact'], state[target])
-                if new is not None and _RANK[new] > _RANK[state.get(source)]:
-                    state[source] = new
-                    changed.add(source)
+        todo = pending + [row for target in frontier for row in by_target[target]]
+        pending = []
+        for row in todo:
+            source = _end(row, 'source')
+            if row['group'] and row['impact'] == ImpactChoices.HARD:
+                new, _why = _group_state(groups[(source, row['group'])], state, cut)
+            elif row['pk'] in cut:
+                new = _over(row['impact'], FAILED)
+            else:
+                new = _over(row['impact'], state[_end(row, 'target')])
+            if new is not None and _RANK[new] > _RANK[state.get(source)]:
+                state[source] = new
+                changed.add(source)
         frontier = changed
     return state
 
@@ -93,7 +106,8 @@ def analyse(user, node):
                                   int(settings.get('max_nodes')))
     rows = [row for row in edges.values() if not row['symmetric']]
     if not rows:
-        return {'chains': [], 'more': 0, 'single_points': [], 'spares': [], 'truncated': truncated}
+        return {'chains': [], 'more': 0, 'single_points': [], 'spares': [], 'shared_cabling': [],
+                'truncated': truncated}
 
     single, spares = [], []
     for candidate in hops:
@@ -105,8 +119,23 @@ def analyse(user, node):
         elif state == AT_RISK:
             spares.append(candidate)
 
+    # Cabling (cables, ports, panels, circuits) that every link of a
+    # redundancy group runs through: the redundancy is only on paper.
+    shared = set()
+    groups = defaultdict(list)
+    for row in rows:
+        if row['group']:
+            groups[(_end(row, 'source'), row['group'])].append(row)
+    for group_rows in groups.values():
+        if len(group_rows) < 2:
+            continue
+        common = set(group_rows[0].get('hops') or ())
+        for row in group_rows[1:]:
+            common &= set(row.get('hops') or ())
+        shared |= {parse_key(hop) for hop in common} - {None}
+
     chains, more = _chains(node, rows)
-    nodes = resolve(user, hops)
+    nodes = resolve(user, set(hops) | set(shared))
 
     def clean(n):
         return {k: v for k, v in nodes[n].items() if k != 'object'}
@@ -119,5 +148,6 @@ def analyse(user, node):
         'more': more,
         'single_points': by_distance(single),
         'spares': by_distance(spares),
+        'shared_cabling': sorted((clean(n) for n in shared), key=lambda n: n['label']),
         'truncated': truncated,
     }

@@ -63,10 +63,14 @@ def _groups(keys, filters):
     return found
 
 
-def _group_state(rows, state):
-    """(new state, the edge row that explains it) for one redundancy group."""
-    lost = [row for row in rows if state.get((row['target_type_id'], row['target_id'])) in _LOST]
-    weak = [row for row in rows if state.get((row['target_type_id'], row['target_id'])) in (DEGRADED, AT_RISK)]
+def _group_state(rows, state, cut=()):
+    """
+    (new state, the edge row that explains it) for one redundancy group.
+    `cut`: pks of edges broken on the way (a failed cable or port on their path).
+    """
+    lost = [row for row in rows if row['pk'] in cut or state.get((row['target_type_id'], row['target_id'])) in _LOST]
+    weak = [row for row in rows if row['pk'] not in cut
+            and state.get((row['target_type_id'], row['target_id'])) in (DEGRADED, AT_RISK)]
     needed = max(1, min(row['group_min'] for row in rows))
     if len(rows) - len(lost) < needed:
         return DOWN, lost[0]
@@ -99,6 +103,9 @@ def analyse(user, failed, include_planned=None):
     hops = {node: 0 for node in failed}
     frontier = set(failed)
     truncated = False
+    # Links that run through a failed object (a cable, port, patch panel or
+    # circuit on their path) are broken: {edge pk: the failed object}.
+    cut = cut_links(failed, filters)
 
     def worsen(source, new, row, target):
         """Set a worse state on `source`; True when it changed."""
@@ -113,23 +120,35 @@ def analyse(user, failed, include_planned=None):
         hops[source] = hops[target] + 1
         return True
 
+    def why(row):
+        """The object an edge row passes trouble on from: the failed hop of a broken link, else its target."""
+        return cut[row['pk']][1] if row['pk'] in cut else (row['target_type_id'], row['target_id'])
+
+    first = True
     for _round in range(MAX_ROUNDS):
-        if not frontier:
+        if not frontier and not first:
             break
         changed = set()
         grouped = set()
-        for row in edges_from(frontier, UP, filters):
+        rows = list(edges_from(frontier, UP, filters))
+        if first:
+            # Broken links count as if what they lead to had failed.
+            for row, _hop in cut.values():
+                rows.append(dict(row, next=(row['source_type_id'], row['source_id'])))
+            first = False
+        for row in rows:
             source = row['next']
-            target = _far_end(row, source)
+            target = why(row) if row['pk'] in cut and source == (row['source_type_id'], row['source_id']) \
+                else _far_end(row, source)
             if target not in state:
                 continue
             if row['group'] and row['impact'] == ImpactChoices.HARD:
                 grouped.add((source, row['group']))
             elif worsen(source, _over(row['impact'], state[target]), row, target):
                 changed.add(source)
-        for (source, _group), rows in _groups(grouped, filters).items():
-            new, row = _group_state(rows, state)
-            if row is not None and worsen(source, new, row, (row['target_type_id'], row['target_id'])):
+        for (source, _group), group_rows in _groups(grouped, filters).items():
+            new, row = _group_state(group_rows, state, cut)
+            if row is not None and worsen(source, new, row, why(row)):
                 changed.add(source)
         frontier = changed
 
@@ -150,6 +169,19 @@ def analyse(user, failed, include_planned=None):
         'truncated': truncated,
         'links': _link_counts(failed) if not affected else {},
     }
+
+
+def cut_links(failed, filters):
+    """{edge pk: (edge row, failed object)} for links whose path runs through a failed object."""
+    keys = {key(*node): node for node in failed}
+    found = {}
+    if not keys:
+        return found
+    rows = filters.apply(EdgeIndex.objects.filter(hops__overlap=list(keys))).values(*EDGE_FIELDS)
+    for row in rows:
+        hop = next(keys[h] for h in row['hops'] if h in keys)
+        found[row['pk']] = (row, hop)
+    return found
 
 
 def _link_counts(nodes):

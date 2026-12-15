@@ -10,8 +10,13 @@ Keeps the edge index current. Connected from NetBoxRelationshipsConfig.ready().
   that touches it. The relationships are deleted as part of the outer
   delete (same `origin`), so the change log records them and
   netbox-change-approval treats them as part of that one delete.
-- Saving or deleting a network tier, or changing its roles, rewrites every
-  network cable link once the change is committed.
+- Network links depend on the whole network (gateways, cables, tiers), so
+  saving or deleting a cable, interface, device, IP address or network
+  tier works all of them out again once the change is committed, once per
+  transaction (edges.refresh_network() writes only the difference).
+- Rules: saving a rule or its targets works its links out again; saving
+  any object, or tagging it, re-checks that object against the rules for
+  its type (rules.py).
 - After `manage.py migrate` the whole index is rebuilt, but only when this
   plugin's migrations ran or the index is empty: netbox-docker runs migrate
   on every start, and a restart shouldn't pay for a full rebuild.
@@ -23,9 +28,9 @@ from django.db import models, router, transaction
 from django.db.models.deletion import Collector
 from django.db.models.signals import m2m_changed, post_delete, post_migrate, post_save, pre_delete
 
-from . import edges
+from . import edges, rules
 from .derived import PROVIDERS
-from .models import EdgeIndex, LogicalService, NetworkTier, Relationship, RelationshipType
+from .models import EdgeIndex, LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType, RuleTarget
 
 logger = logging.getLogger('netbox_relationships.signals')
 
@@ -61,29 +66,75 @@ def _tiers_changed(sender, **kwargs):
     """Tiers or their roles changed: redo the network links once, after commit."""
     if kwargs.get('action', 'post_').startswith('pre_'):
         return
+    schedule_network_refresh()
+
+
+def _run_network_refresh():
+    try:
+        edges.refresh_network()
+    except Exception:
+        # Never break a NetBox save over the index; the nightly rebuild fixes it.
+        logger.exception('Could not refresh the network links')
+
+
+def schedule_network_refresh():
+    """
+    Work out the network links again once the current transaction commits,
+    however many cables, interfaces or addresses it changed (a bulk import
+    is one refresh, not one per row). A rolled back transaction drops it.
+    """
     connection = transaction.get_connection()
-    if getattr(connection, '_nbr_network_pending', False):
+    if any(func is _run_network_refresh for _sids, func, *_rest in connection.run_on_commit):
         return
-    connection._nbr_network_pending = True
+    transaction.on_commit(_run_network_refresh)
 
-    def run():
-        connection._nbr_network_pending = False
-        try:
-            edges.refresh_network()
-        except Exception:
-            logger.exception('Could not refresh network links after a tier change')
 
-    transaction.on_commit(run)
+def _rule_saved(sender, instance, **kwargs):
+    rules.refresh_rule(instance)
+
+
+def _rule_deleted(sender, instance, **kwargs):
+    rules.drop_rule(instance)
+
+
+def _rule_target_changed(sender, instance, **kwargs):
+    rule = RelationshipRule.objects.filter(pk=instance.rule_id).select_related('type', 'source_type').first()
+    if rule is not None:
+        rules.refresh_rule(rule)
+
+
+def _object_saved(sender, instance, raw=False, **kwargs):
+    """Any object saved: re-check it against the rules for its type (one query when there are none)."""
+    if raw or sender._meta.app_label in _SKIP_APPS:
+        return
+    if sender._meta.app_label == APP_LABEL and sender is not LogicalService:
+        return
+    try:
+        rules.refresh_object(instance)
+    except Exception:
+        logger.exception('Could not check relationship rules for %r', instance)
+
+
+def _tag_changed(sender, instance, **kwargs):
+    """A tag added to or removed from an object can make it match a rule, or stop matching."""
+    try:
+        obj = instance.content_object
+        if obj is not None:
+            rules.refresh_object(obj)
+    except Exception:
+        logger.exception('Could not check relationship rules after a tag change')
 
 
 def _object_deleting(sender, instance, origin=None, **kwargs):
-    """Before an object is deleted: drop its relationships and edges."""
+    """Before an object is deleted: drop its relationships, edges and rule targets."""
     if instance.pk is None:
         return
     from django.contrib.contenttypes.models import ContentType
     from django.db.models import Q
 
     ct = ContentType.objects.get_for_model(instance)
+    # A rule that pointed at it loses that target (its links go with the edges below).
+    RuleTarget.objects.filter(target_type=ct, target_id=instance.pk).delete()
     touching = Q(source_type=ct, source_id=instance.pk) | Q(target_type=ct, target_id=instance.pk)
     if not EdgeIndex.objects.filter(touching | Q(owner_type=ct, owner_id=instance.pk)).exists():
         return
@@ -118,6 +169,15 @@ def _watched_models():
 
 
 def _refresher(provider, owners_of):
+    if provider.whole:
+        def whole(sender, instance, **kwargs):
+            try:
+                if owners_of is None or owners_of(instance):
+                    schedule_network_refresh()
+            except Exception:
+                logger.exception('Could not schedule a network refresh for %r', instance)
+        return whole
+
     def receiver(sender, instance, **kwargs):
         try:
             edges.refresh(provider, owners_of(instance))
@@ -134,6 +194,15 @@ def connect():
     post_save.connect(_tiers_changed, sender=NetworkTier, dispatch_uid=_uid('tier_saved'))
     post_delete.connect(_tiers_changed, sender=NetworkTier, dispatch_uid=_uid('tier_deleted'))
     m2m_changed.connect(_tiers_changed, sender=NetworkTier.roles.through, dispatch_uid=_uid('tier_roles'))
+    post_save.connect(_rule_saved, sender=RelationshipRule, dispatch_uid=_uid('rule_saved'))
+    post_delete.connect(_rule_deleted, sender=RelationshipRule, dispatch_uid=_uid('rule_deleted'))
+    post_save.connect(_rule_target_changed, sender=RuleTarget, dispatch_uid=_uid('rule_target_saved'))
+    post_delete.connect(_rule_target_changed, sender=RuleTarget, dispatch_uid=_uid('rule_target_deleted'))
+    # Every model: an object saved may start or stop matching a rule.
+    post_save.connect(_object_saved, dispatch_uid=_uid('object_saved_rules'))
+    from extras.models import TaggedItem
+    post_save.connect(_tag_changed, sender=TaggedItem, dispatch_uid=_uid('tag_saved_rules'))
+    post_delete.connect(_tag_changed, sender=TaggedItem, dispatch_uid=_uid('tag_deleted_rules'))
 
     # One connection per model, so deletes of Django internals, change log
     # entries and the like never reach the receiver.

@@ -3,106 +3,147 @@
 
 {% block title %}{% trans "Impact Analysis" %}{% endblock %}
 
+{% block controls %}
+  {% if result %}
+    <div class="btn-list">
+      <a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_relationships:servicemap' %}?{% for k in object_keys %}failed={{ k }}{% if not forloop.last %}&amp;{% endif %}{% endfor %}">
+        <i class="mdi mdi-layers-outline" aria-hidden="true"></i> {% trans "Show on service map" %}
+      </a>
+    </div>
+  {% endif %}
+{% endblock %}
+
 {% block content %}
-<form method="get" class="card">
-  <div class="card-body d-flex flex-wrap gap-3 align-items-end">
-    <div class="flex-grow-1" style="min-width: 320px">
-      <div class="form-label">{% trans "Objects that fail" %}</div>
-      <div class="d-flex flex-wrap gap-2 align-items-center">
-        {% for node in result.failed %}
-          <span class="badge text-bg-danger fs-6 fw-normal">
-            {% if node.url %}<a class="text-reset" href="{{ node.url }}">{{ node.label }}</a>{% else %}{{ node.label }}{% endif %}
-            <span class="opacity-75">{{ node.kind }}</span>
-          </span>
-        {% empty %}
-          <span class="text-muted">{% trans "None yet. Add an object below, or use the Impact button on any object's page." %}</span>
-        {% endfor %}
-        {% for k in object_keys %}<input type="hidden" name="object" value="{{ k }}">{% endfor %}
-        {% if object_keys %}<a class="btn btn-sm btn-outline-secondary" href="?">{% trans "Clear" %}</a>{% endif %}
+{% include 'netbox_relationships/inc/styles.html' %}
+{% if result.truncated %}
+  <div class="alert alert-warning" role="alert"><i class="mdi mdi-alert" aria-hidden="true"></i> {% trans "Too many affected objects: the result was cut short." %}</div>
+{% endif %}
+<div class="row mb-3 nbrel-page">
+  <div class="col col-md-6">
+    <form method="get" class="card">
+      <h2 class="card-header">{% trans "Scenario" %}</h2>
+      <table class="table table-hover attr-table nbrel-attrs">
+        <tr>
+          <th scope="row">{% trans "Fails" %}</th>
+          <td>
+            {% for node in result.failed %}
+              {% if node.url %}<a href="{{ node.url }}">{{ node.label }}</a>{% else %}{{ node.label }}{% endif %}
+              <span class="text-secondary small">{{ node.kind }}</span>{% if not forloop.last %}<br>{% endif %}
+            {% empty %}
+              <span class="text-secondary">{% trans "Nothing yet. Add an object below, or use the Impact button on any object's page." %}</span>
+            {% endfor %}
+            {% for k in object_keys %}<input type="hidden" name="object" value="{{ k }}">{% endfor %}
+          </td>
+        </tr>
+        <tr>
+          <th scope="row"><label for="id_object_type">{% trans "Add" %}</label></th>
+          <td>
+            <div class="d-flex gap-2">
+              {{ add_form.object_type }}
+              <input type="text" name="name" class="form-control" placeholder="{% trans 'Name, label or #ID' %}" aria-label="{% trans 'Name' %}">
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row"><label for="nbrel-scenario">{% trans "Scenario" %}</label></th>
+          <td>
+            <select class="form-select" id="nbrel-scenario" name="scenario">
+              <option value="failure"{% if scenario == 'failure' %} selected{% endif %}>{% trans "Failure" %}</option>
+              <option value="maintenance"{% if scenario == 'maintenance' %} selected{% endif %}>{% trans "Maintenance" %}</option>
+            </select>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row">{% trans "Planned links" %}</th>
+          <td>
+            <input type="hidden" name="planned" value="off">
+            <div class="form-check mb-0">
+              <input class="form-check-input" type="checkbox" id="nbrel-planned" name="planned" value="on"{% if include_planned %} checked{% endif %}>
+              <label class="form-check-label" for="nbrel-planned">{% trans "Count them" %}</label>
+            </div>
+          </td>
+        </tr>
+      </table>
+      <div class="card-footer text-end">
+        {% if object_keys %}<a class="btn btn-outline-secondary" href="?">{% trans "Clear" %}</a>{% endif %}
+        <button type="submit" class="btn btn-primary" data-nbrel-run>
+          <i class="mdi mdi-play" aria-hidden="true"></i> {% trans "Run" %}
+        </button>
       </div>
-    </div>
-    <div>
-      <label class="form-label" for="id_object_type">{% trans "Add object" %}</label>
-      <div class="d-flex gap-2">
-        {{ add_form.object_type }}
-        <input type="text" name="name" class="form-control" placeholder="{% trans 'Name' %}" aria-label="{% trans 'Name' %}">
-      </div>
-    </div>
-    <div>
-      <label class="form-label" for="nbr-scenario">{% trans "Scenario" %}</label>
-      <select class="form-select" id="nbr-scenario" name="scenario">
-        <option value="failure"{% if scenario == 'failure' %} selected{% endif %}>{% trans "Failure" %}</option>
-        <option value="maintenance"{% if scenario == 'maintenance' %} selected{% endif %}>{% trans "Maintenance" %}</option>
-      </select>
-    </div>
-    <div class="form-check mb-2">
-      <input type="hidden" name="planned" value="off">
-      <input class="form-check-input" type="checkbox" id="nbr-planned" name="planned" value="on"{% if include_planned %} checked{% endif %}>
-      <label class="form-check-label" for="nbr-planned">{% trans "Include planned links" %}</label>
-    </div>
-    <button type="submit" class="btn btn-primary">{% trans "Run analysis" %}</button>
+    </form>
   </div>
-</form>
+  <div class="col col-md-6">
+    {% if result %}
+      <div class="card">
+        <h2 class="card-header">{% trans "Summary" %}</h2>
+        <table class="table table-hover attr-table nbrel-attrs">
+          <tr><th scope="row">{% trans "Down" %}</th><td><span class="badge text-bg-red">{{ result.summary.down }}</span></td></tr>
+          <tr><th scope="row">{% trans "Degraded" %}</th><td><span class="badge text-bg-orange">{{ result.summary.degraded }}</span></td></tr>
+          <tr><th scope="row">{% trans "At risk" %}</th><td><span class="badge text-bg-yellow">{{ result.summary.at_risk }}</span> <span class="text-secondary small">{% trans "still working, without a spare" %}</span></td></tr>
+          <tr>
+            <th scope="row">{% trans "Business services" %}</th>
+            <td>{% for entry in result.summary.business_services %}{% if entry.url %}<a href="{{ entry.url }}">{{ entry.label }}</a>{% else %}{{ entry.label }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}{{ ''|placeholder }}{% endfor %}</td>
+          </tr>
+          <tr><th scope="row">{% trans "Owners" %}</th><td>{{ result.summary.owners|join:", "|placeholder }}</td></tr>
+          <tr><th scope="row">{% trans "Tenants" %}</th><td>{{ result.summary.tenants|join:", "|placeholder }}</td></tr>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+</div>
 
 {% if result %}
-  <div class="row row-cards row-cols-2 row-cols-lg-5 mb-3">
-    <div class="col"><div class="card card-sm border-danger"><div class="card-body">
-      <div class="fs-1 fw-semibold text-danger">{{ result.summary.down }}</div><div class="text-muted">{% trans "objects go down" %}</div>
-    </div></div></div>
-    <div class="col"><div class="card card-sm border-warning"><div class="card-body">
-      <div class="fs-1 fw-semibold text-warning">{{ result.summary.degraded }}</div><div class="text-muted">{% trans "objects degraded" %}</div>
-    </div></div></div>
-    <div class="col"><div class="card card-sm border-yellow"><div class="card-body">
-      <div class="fs-1 fw-semibold text-yellow">{{ result.summary.at_risk }}</div><div class="text-muted">{% trans "objects at risk (lost their spare)" %}</div>
-    </div></div></div>
-    <div class="col"><div class="card card-sm"><div class="card-body">
-      <div class="fs-1 fw-semibold">{{ result.summary.business_services|length }}</div><div class="text-muted">{% trans "business services hit" %}</div>
-    </div></div></div>
-    <div class="col"><div class="card card-sm"><div class="card-body">
-      <div class="fs-1 fw-semibold">{{ result.summary.owners|length }}</div><div class="text-muted">{% trans "owners to notify" %}{% if result.summary.owners %}: {{ result.summary.owners|join:", " }}{% endif %}</div>
-    </div></div></div>
-  </div>
-
-  <div class="d-flex flex-wrap gap-2 mb-3">
-    <a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_relationships:servicemap' %}?{% for k in object_keys %}failed={{ k }}{% if not forloop.last %}&amp;{% endif %}{% endfor %}"><i class="mdi mdi-layers-outline"></i> {% trans "Show on service map" %}</a>
-  </div>
-
-  {% if result.truncated %}<div class="alert alert-warning">{% trans "Too many affected objects: the result was cut short." %}</div>{% endif %}
-
-  <div class="card">
-    <h2 class="card-header">{% if scenario == 'maintenance' %}{% trans "Affected during maintenance" %}{% else %}{% trans "Affected objects" %}{% endif %}</h2>
-    <div class="table-responsive">
-      <table class="table table-hover mb-0">
-        <thead><tr><th>{% trans "Object" %}</th><th>{% trans "Kind" %}</th><th>{% trans "Effect" %}</th><th>{% trans "Hops" %}</th><th>{% trans "Why" %}</th></tr></thead>
-        <tbody>
-          {% for entry in result.affected %}
-            <tr>
-              <td>{% if entry.url %}<a href="{{ entry.url }}">{{ entry.label }}</a>{% else %}<span class="text-muted">{{ entry.label }}</span>{% endif %}</td>
-              <td>{{ entry.kind }}</td>
-              <td>{% if entry.state == 'down' %}<span class="badge text-bg-red">{% trans "Down" %}</span>{% elif entry.state == 'at_risk' %}<span class="badge text-bg-yellow">{% trans "At risk" %}</span>{% else %}<span class="badge text-bg-orange">{% trans "Degraded" %}</span>{% endif %}</td>
-              <td>{{ entry.hops }}</td>
-              <td>{% include 'netbox_relationships/inc/chain.html' with chain=entry.chain %}</td>
-            </tr>
-          {% empty %}
-            <tr><td colspan="5" class="text-muted">
-              {% trans "Nothing else is affected." %}
-              {% for node in result.failed %}{% with counts=result.links|get_item:node.id %}{% if counts %}
-                <div class="mt-1">
-                  {% if counts.0 == 0 %}
-                    {% blocktrans with name=node.label %}{{ name }} has no links yet. Add relationships, or set up network tiers so its cables count (see the plugin's configuration).{% endblocktrans %}
-                  {% elif counts.1 == 0 %}
-                    {% blocktrans with name=node.label total=counts.0 %}{{ name }} has {{ total }} links, but nothing depends on it through them: they carry no impact (such as "connects to" or "related to").{% endblocktrans %}
-                  {% else %}
-                    {% blocktrans with name=node.label %}Everything that depends on {{ name }} has a spare or only depends on it through planned links.{% endblocktrans %}
-                  {% endif %}
-                </div>
-              {% endif %}{% endwith %}{% endfor %}
-            </td></tr>
+  <div class="card nbrel-page">
+    <h2 class="card-header">
+      {% if scenario == 'maintenance' %}{% trans "Affected during maintenance" %}{% else %}{% trans "Affected objects" %}{% endif %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ result.affected|length }}</span>
+    </h2>
+    {% if result.affected %}
+      <div class="table-responsive">
+        <table class="table table-hover">
+          <thead><tr><th>{% trans "Object" %}</th><th>{% trans "Kind" %}</th><th>{% trans "Effect" %}</th><th>{% trans "Why" %}</th></tr></thead>
+          {% regroup result.affected by cause as causes %}
+          {% for group in causes %}
+            <tbody>
+              {% if causes|length > 1 %}
+                <tr><th colspan="4" class="text-secondary">{% blocktrans with name=group.grouper n=group.list|length %}Through {{ name }} ({{ n }}){% endblocktrans %}</th></tr>
+              {% endif %}
+              {% for entry in group.list %}
+                <tr>
+                  <td>{% if entry.url %}<a href="{{ entry.url }}">{{ entry.label }}</a>{% else %}<span class="text-secondary">{{ entry.label }}</span>{% endif %}</td>
+                  <td class="text-secondary">{{ entry.kind }}</td>
+                  <td>{% if entry.state == 'down' %}<span class="badge text-bg-red">{% trans "Down" %}</span>{% elif entry.state == 'at_risk' %}<span class="badge text-bg-yellow">{% trans "At risk" %}</span>{% else %}<span class="badge text-bg-orange">{% trans "Degraded" %}</span>{% endif %}</td>
+                  <td>{% include 'netbox_relationships/inc/chain.html' with chain=entry.chain %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
           {% endfor %}
-        </tbody>
-      </table>
-    </div>
+        </table>
+      </div>
+    {% else %}
+      <div class="card-body text-muted">
+        {% trans "Nothing else is affected." %}
+        {% for node in result.failed %}{% with counts=result.links|get_item:node.id %}{% if counts %}
+          <div class="mt-1">
+            {% if counts.0 == 0 %}
+              {% blocktrans with name=node.label %}{{ name }} has no links yet. Add relationships or rules, or tag the gateway address of its network so its cables count (see the plugin's documentation).{% endblocktrans %}
+            {% elif counts.1 == 0 %}
+              {% blocktrans with name=node.label total=counts.0 %}{{ name }} has {{ total }} links, but nothing depends on it through them: they carry no impact (such as "connects to" or "related to").{% endblocktrans %}
+            {% else %}
+              {% blocktrans with name=node.label %}Everything that depends on {{ name }} has a spare or only depends on it through planned links.{% endblocktrans %}
+            {% endif %}
+          </div>
+        {% endif %}{% endwith %}{% endfor %}
+      </div>
+    {% endif %}
   </div>
-  <p class="small text-muted">{% trans "Down: a hard dependency is lost. Degraded: only a soft dependency is lost. At risk: still works, but has lost a spare (one of two uplinks, one host of a cluster). Objects you may not view are counted as hidden objects." %}</p>
 {% endif %}
+<script>
+  // Large scenarios take a moment: show that the result is being calculated.
+  document.querySelectorAll('[data-nbrel-run]').forEach(function (button) {
+    button.form.addEventListener('submit', function () {
+      button.disabled = true;
+      button.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{% trans "Calculating impact" %}…';
+    });
+  });
+</script>
 {% endblock %}

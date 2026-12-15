@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.3.0 (2026-12-15)
+
+New:
+
+- Network links point toward each network's gateway: an IP address tagged
+  `gateway`, or one with an FHRP or VIP role. Network tiers are no longer
+  needed; they stay as an optional override.
+- Each network link follows its full cable path. Cutting a trunk, a patch
+  cable or a patch panel now shows everything behind it in impact
+  analysis, and redundancy that runs through the same cabling is flagged.
+- Cables, ports and patch panels get a Relationships tab listing the links
+  through them.
+- Rules: link every object matching a filter to one or more targets. Rule
+  links stay current as objects change.
+- Gaps page: incomplete cable paths, prefixes without a gateway, devices
+  without a direction.
+- Optional *is managed via* links for management ports and console
+  cables (`management`, off by default), and *is installed in* for devices
+  in device bays.
+- `netbox_relationships.public` for other plugins: `downstream_of()`,
+  `links_of()`, `single_points_of()`.
+
+Changed:
+
+- Network links are worked out in the background worker a few seconds
+  after a change, so a burst of changes shares one run. The Relationships
+  tab shows a notice while an update is waiting.
+- Pages use NetBox's own card, table and colour styles.
+
+Upgrading: run `migrate`. Tag your gateway addresses `gateway` (or keep
+your tiers). Existing relationship types are not changed.
+
 ## 0.2.1 (2026-11-21)
 
 New:

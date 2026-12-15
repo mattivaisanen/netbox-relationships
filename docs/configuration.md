@@ -17,8 +17,12 @@ PLUGINS_CONFIG = {
 | `default_depth` | `3` | Hops a graph shows when it opens. |
 | `max_depth` | `8` | Most hops any graph, impact analysis or API call may walk. |
 | `max_nodes` | `1000` | Objects collected before a result is cut short (and says so). |
-| `network_tiers` | `[]` | Device role slugs from the top of the network down, one list per tier. Turns network cables into uplinks. Not used while any tier exists under **Relationships → Network Tiers**. See [Network tiers](#network-tiers). |
-| `tier_endpoints` | `True` | With tiers set, devices whose role is in no tier sit below the last tier, so a server uplinks to its switch. |
+| `gateway_tag` | `'gateway'` | IP address tag that marks a network's gateway. Links point toward it. See [network.md](network.md). |
+| `gateway_position` | `None` | `'first'` or `'last'`: also treat that usable address of each prefix as its gateway, when it exists. |
+| `refresh_in_background` | `True` | Work out network links in the background worker after a change. `False`: right after each save. |
+| `refresh_delay` | `5` | Seconds to wait before a background refresh, so a burst of changes shares one run. |
+| `network_tiers` | `[]` | Optional override: device role slugs from the top of the network down, one list per tier. Not used while any tier exists under **Relationships → Network Tiers**. See [Network tiers](#network-tiers). |
+| `tier_endpoints` | `True` | With tiers set, devices whose role is in no tier sit below the last tier. |
 | `uplink_tag` | `'uplink'` | Interface tag that means "this device needs the far end of this cable". |
 | `downlink_tag` | `'downlink'` | Interface tag that means "the far end needs this device". |
 | `derived` | see below | Which links are read from NetBox's own data. |
@@ -42,7 +46,9 @@ Each kind can be switched on or off. Give only the ones to change:
 | `vm_cluster` | on | VM runs on its cluster, and on its device if pinned (hard). |
 | `cluster_hosts` | on | Cluster runs on its devices (hard, as one redundancy group: one host failing leaves it at risk, all failing take it down). |
 | `service_parent` | on | NetBox service runs on its device or VM (hard). |
-| `cables` | on | Network cables, followed through patch panels: *uplinks to* between tiers, *is a peer of* within a tier, *connects to* (no impact) without tiers. |
+| `cables` | on | Network cables, followed through patch panels: *uplinks to* toward the gateway, *is a peer of* at the same level, *connects to* (no impact) where no gateway is known. See [network.md](network.md). |
+| `management` | off | Management-only interfaces and console cables: *is managed via* (no impact). |
+| `device_bays` | on | Device in another device's bay is installed in it (hard). |
 | `power` | on | Device powered by its PDU or power feed (hard, all power supplies as one redundancy group); power feed fed by its panel (hard). |
 | `circuits` | on | Circuit terminates at a site or provider network. |
 | `virtual_chassis` | on | Virtual chassis runs on its members (hard, as one redundancy group). |
@@ -60,13 +66,12 @@ The same rebuild runs as a NetBox system job every night.
 
 ## Network tiers
 
-Without tiers, a cable only says that two devices are connected, and
-carries no impact. With tiers, the plugin knows which end needs the other.
+Tiers are optional. Without them, links point toward each network's
+gateway (see [network.md](network.md)). Add tiers only where that gets the
+direction wrong.
 
-The easiest way is **Relationships → Network Tiers** in the UI: add a tier
-per level of the network (level 1 at the top) and pick its device roles.
-Changes apply straight away. While any tier exists there, the setting below
-is not used. The setting does the same from `configuration.py`:
+Add them under **Relationships → Network Tiers** (level 1 at the top), or
+in `configuration.py`:
 
 ```python
 'network_tiers': [
@@ -76,33 +81,7 @@ is not used. The setting does the same from `configuration.py`:
 ],
 ```
 
-Each entry is one tier, top of the network first, listing device role
-slugs. Then, for every network cable path (patch panels and front/rear
-ports in between are followed):
-
-- different tiers: the device in the lower tier **uplinks to** the one in
-  the higher tier. A hard dependency.
-- same tier: the two are **peers**. No impact.
-- devices with a role in no tier sit below the last tier
-  (`tier_endpoints`), so servers, firewalls and access points uplink to
-  their switch. With `tier_endpoints: False` they only *connect to* it.
-- circuits sit above every tier: the device at a circuit's end needs it.
-- management-only interfaces (out-of-band ports) are skipped at both
-  ends: they never make a link.
-
-A member of a virtual chassis (a stack, or two switches acting as one)
-counts as the virtual chassis: the chassis has the uplinks, and runs on
-its members. Several cables between the same two ends become one link
-with a count.
-
-All uplinks of one device or chassis back each other up (redundancy
-group `uplinks`): losing one leaves it **at risk**, losing all takes it
-**down**.
-
-Where tiers can't tell (two switches in the same tier, daisy-chained),
-tag the interface: `uplink` on the interface of the device that needs the
-far end, or `downlink` on the other side.
-
-After changing the setting, run `rebuild_relationship_index` (or **All
-links → Rebuild now**, which runs in the background worker). Tiers changed in the UI, and later cable, role and
-tag changes, update the links by themselves.
+Between two devices that both have a tier, the lower tier uplinks to the
+higher one, and devices in the same tier are peers. Tiers changed in the
+UI apply straight away; after changing the setting, run
+`rebuild_relationship_index`.

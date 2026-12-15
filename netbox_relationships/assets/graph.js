@@ -10,45 +10,39 @@
 (function () {
   'use strict';
 
-  // Node fill and border per group, light and dark.
+  // Border colour per node group: NetBox's own (Tabler) colour names, read
+  // from the page's CSS so light and dark mode both match NetBox.
   var GROUPS = {
-    business: ['#f1ebfb', '#6b4bb8', '#2d2340', '#a58be0'],
-    application: ['#e8eefb', '#2f6fdf', '#1d2740', '#7aa2f0'],
-    external: ['#f3f4f6', '#6b7280', '#2a2d33', '#9ca3af'],
-    service: ['#e3f4f1', '#1f7a6b', '#17302c', '#5bbfab'],
-    vm: ['#ffffff', '#5b6475', '#22262e', '#9aa3b2'],
-    cluster: ['#ffffff', '#1d2330', '#22262e', '#d0d5dd'],
-    chassis: ['#f2f7fc', '#3b82c4', '#1c2633', '#7fb1e0'],
-    device: ['#f5f6f8', '#5b6475', '#2a2e36', '#9aa3b2'],
-    circuit: ['#fff4e5', '#b26a00', '#33281a', '#e0a24a'],
-    power: ['#fff1e8', '#e65100', '#36231a', '#ff8a50'],
-    other: ['#ffffff', '#9aa3b2', '#22262e', '#6b7280'],
-    hidden: ['#e5e7eb', '#9ca3af', '#30333a', '#5b6475']
+    business: 'purple', application: 'blue', external: 'gray', service: 'teal', vm: 'azure',
+    cluster: 'indigo', chassis: 'cyan', device: 'secondary', circuit: 'orange', power: 'orange',
+    other: 'gray', hidden: 'gray'
   };
 
-  function dark() {
-    return document.documentElement.getAttribute('data-bs-theme') === 'dark';
+  function cssVar(name, fallback) {
+    var value = getComputedStyle(document.body).getPropertyValue('--tblr-' + name).trim();
+    return value || fallback;
   }
 
   function style() {
-    var d = dark();
-    var text = d ? '#e5e7eb' : '#1d2330';
+    var surface = cssVar('bg-surface', '#ffffff');
+    var text = cssVar('body-color', '#1d273b');
+    var muted = cssVar('secondary', '#6c7a91');
     var rules = [
       {
         selector: 'node',
         style: {
           'shape': 'round-rectangle', 'width': 170, 'height': 46, 'label': 'data(display)',
           'text-wrap': 'wrap', 'text-max-width': 156, 'text-valign': 'center', 'font-size': 12,
-          'color': text, 'border-width': 1.5, 'background-color': '#fff', 'border-color': '#9aa3b2'
+          'color': text, 'border-width': 1.5, 'background-color': surface, 'border-color': muted
         }
       },
-      {selector: 'node[?root]', style: {'border-width': 3.5, 'border-color': '#2f6fdf'}},
+      {selector: 'node[?root]', style: {'border-width': 3.5, 'border-color': cssVar('primary', '#00a3ff')}},
       {
         selector: 'edge',
         style: {
           'curve-style': 'bezier', 'width': 1.5, 'line-color': 'data(color)', 'target-arrow-color': 'data(color)',
           'target-arrow-shape': 'triangle', 'arrow-scale': 0.9, 'label': 'data(label)', 'font-size': 10,
-          'color': d ? '#c9d1de' : '#465063', 'text-background-color': d ? '#1f2633' : '#ffffff',
+          'color': muted, 'text-background-color': surface,
           'text-background-opacity': 0.9, 'text-background-padding': 2, 'text-rotation': 'autorotate'
         }
       },
@@ -68,17 +62,14 @@
       {selector: 'edge[impact = "hard"][origin = "manual"]', style: {'width': 2.5}},
       // Waiting for approval in netbox-change-approval: drawn, but not counted in impact.
       {selector: 'edge[?pending]', style: {
-        'line-style': 'dashed', 'line-dash-pattern': [4, 4], 'line-color': '#f59f00', 'target-arrow-color': '#f59f00'
+        'line-style': 'dashed', 'line-dash-pattern': [4, 4], 'line-color': cssVar('orange', '#f76707'),
+        'target-arrow-color': cssVar('orange', '#f76707')
       }},
       {selector: '.nbr-faded', style: {'opacity': 0.18}},
-      {selector: 'node.nbr-picked', style: {'border-width': 4, 'border-color': '#f59f00'}}
+      {selector: 'node.nbr-picked', style: {'border-width': 4, 'border-color': cssVar('yellow', '#f59f00')}}
     ];
     Object.keys(GROUPS).forEach(function (group) {
-      var c = GROUPS[group];
-      rules.push({
-        selector: 'node[group = "' + group + '"]',
-        style: {'background-color': d ? c[2] : c[0], 'border-color': d ? c[3] : c[1]}
-      });
+      rules.push({selector: 'node[group = "' + group + '"]', style: {'border-color': cssVar(GROUPS[group], muted)}});
     });
     return rules;
   }
@@ -218,7 +209,7 @@
     });
     edges = edges.map(function (e) {
       var label = e.label + (e.link_count > 1 ? ' \u00d7' + e.link_count : '') + (e.note && e.origin === 'manual' ? ': ' + e.note : '');
-      return {data: Object.assign({}, e, {color: '#' + (e.color || '6b7690'), label: label, group: e.group || ''})};
+      return {data: Object.assign({}, e, {color: '#' + (e.color || '9e9e9e'), label: label, group: e.group || ''})};
     });
     return nodes.concat(edges);
   }
@@ -340,7 +331,7 @@
         if (!cy || !data) { return; }
         var action = button.dataset.nbrAction;
         if (action === 'fit') { cy.fit(undefined, 30); }
-        if (action === 'png') { download('dependency-graph.png', 'image/png', cy.png({full: true, scale: 2, bg: dark() ? '#1f2633' : '#ffffff'})); }
+        if (action === 'png') { download('dependency-graph.png', 'image/png', cy.png({full: true, scale: 2, bg: cssVar('bg-surface', '#ffffff')})); }
         if (action === 'json') { download('dependency-graph.json', 'application/json', JSON.stringify(data, null, 2)); }
         if (action === 'mermaid') { download('dependency-graph.mmd', 'text/plain', mermaid(data)); }
       });

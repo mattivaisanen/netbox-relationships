@@ -14,10 +14,10 @@ from django.utils.translation import gettext_lazy as _
 from netbox.views import generic
 from utilities.views import ViewTab, get_default_template, register_model_view
 
-from . import paths, settings
+from . import jobs, paths, settings
 from .choices import CriticalityChoices, ImpactChoices, StatusChoices
 from .constants import MANUAL, TAB_MODELS
-from .graph import neighbours, resolve
+from .graph import EDGE_FIELDS, key, neighbours, parse_key, resolve
 from .models import EdgeIndex
 
 logger = logging.getLogger('netbox_relationships.tabs')
@@ -26,9 +26,11 @@ PERMISSION = 'netbox_relationships.view_relationship'
 
 
 def edge_count(obj):
+    """Links touching the object, or running through it (a cable, port or panel)."""
     ct = ContentType.objects.get_for_model(obj)
     return EdgeIndex.objects.filter(
-        Q(source_type=ct, source_id=obj.pk) | Q(target_type=ct, target_id=obj.pk),
+        Q(source_type=ct, source_id=obj.pk) | Q(target_type=ct, target_id=obj.pk)
+        | Q(hops__contains=[key(ct.pk, obj.pk)]),
     ).count()
 
 
@@ -51,7 +53,14 @@ ORIGIN_LABELS = {
     'logical_parent': _('Service parent'),
     'placement': _('Placement'),
     'ip_prefix': _('IP / prefix'),
+    'management': _('Management'),
+    'device_bays': _('Device bay'),
+    'rule': _('Rule'),
 }
+
+#: Hops worth naming in a link's cabling: cables, patch panels, circuits and
+#: wireless links. Ports and interfaces are left out to keep it short.
+SHOWN_HOPS = ('dcim.cable', 'dcim.device', 'circuits.circuit', 'wireless.wirelesslink')
 
 
 def link_kind(row, me):
@@ -61,44 +70,97 @@ def link_kind(row, me):
     return 'needs' if (row['source_type_id'], row['source_id']) == me else 'needed_by'
 
 
+def _hop_nodes(user, rows):
+    """{hop key: node dict} for the hops worth naming on these rows."""
+    wanted = set()
+    shown_types = set()
+    for label in SHOWN_HOPS:
+        app_label, model = label.split('.')
+        try:
+            shown_types.add(ContentType.objects.get_by_natural_key(app_label, model).pk)
+        except ContentType.DoesNotExist:
+            continue
+    for row in rows:
+        for hop in row.get('hops') or ():
+            parsed = parse_key(hop)
+            if parsed and parsed[0] in shown_types:
+                wanted.add(parsed)
+    return {key(*node): data for node, data in resolve(user, wanted).items()}
+
+
+def _cabling(row, hop_nodes):
+    """The named hops of one row, in path order."""
+    return [hop_nodes[hop] for hop in row.get('hops') or () if hop in hop_nodes]
+
+
 def rows_for(user, obj):
     """
     The Relationships tab's tables: {'needs': [...], 'needed_by': [...],
-    'other': [...]}, each row a dict. "Needs" and "needed by" hold links
-    that carry impact; "other" holds connections and informational links.
-    Manual and derived links are mixed, with their origin on each row.
+    'other': [...], 'through': [...]}, each row a dict. "Needs" and "needed
+    by" hold links that carry impact; "other" holds connections and
+    informational links; "through" the links whose cable path runs through
+    this object (a cable, port, patch panel or circuit). Manual and derived
+    links are mixed, with their origin on each row. Several cable paths
+    between the same two objects are folded into one row with a count.
     """
     found = neighbours(obj)
-    me = (ContentType.objects.get_for_model(obj).pk, obj.pk)
+    ct = ContentType.objects.get_for_model(obj)
+    me = (ct.pk, obj.pk)
+    through = list(EdgeIndex.objects.filter(hops__contains=[key(*me)]).values(*EDGE_FIELDS))
     others = {other for _row, other in found['needs'] + found['needed_by']}
+    others |= {(r['source_type_id'], r['source_id']) for r in through}
+    others |= {(r['target_type_id'], r['target_id']) for r in through}
     nodes = resolve(user, others)
-    out = {'needs': [], 'needed_by': [], 'other': []}
+    all_rows = [row for row, _other in found['needs'] + found['needed_by']] + through
+    hop_nodes = _hop_nodes(user, all_rows)
+    out = {'needs': [], 'needed_by': [], 'other': [], 'through': []}
+    folded = {}
     seen = set()
-    for side, pairs in (('needs', found['needs']), ('needed_by', found['needed_by'])):
-        for row, other in pairs:
-            if row['pk'] in seen:
-                continue
-            seen.add(row['pk'])
-            outgoing = (row['source_type_id'], row['source_id']) == me
-            entry = {
-                'label': row['label'] if outgoing or row['symmetric'] else row['reverse_label'],
-                'note': row['note'],
-                'other': nodes[other],
-                'status': choice(StatusChoices, row['status']),
-                'criticality': choice(CriticalityChoices, row['criticality']),
-                'criticality_value': row['criticality'],
-                'impact': choice(ImpactChoices, row['impact']),
-                'relationship_id': row['relationship_id'],
-                'manual': row['origin'] == MANUAL,
-                'origin': ORIGIN_LABELS.get(row['origin'], row['origin']),
-                'group': row['group'],
-                'group_min': row['group_min'],
-                'link_count': row['link_count'],
-                'color': row['color'],
-            }
-            out[link_kind(row, me)].append(entry)
-    for rows in out.values():
-        rows.sort(key=lambda r: (not r['manual'], r['label'], r['other']['label']))
+    for row, other in found['needs'] + found['needed_by']:
+        if row['pk'] in seen:
+            continue
+        seen.add(row['pk'])
+        outgoing = (row['source_type_id'], row['source_id']) == me
+        kind = link_kind(row, me)
+        fold_key = (kind, row['origin'], row['label'], outgoing, other, row['group'], row['status'])
+        path = {'note': row['note'], 'hops': _cabling(row, hop_nodes)}
+        if fold_key in folded and row['origin'] != MANUAL:
+            entry = folded[fold_key]
+            entry['link_count'] += row['link_count']
+            entry['paths'].append(path)
+            continue
+        entry = {
+            'label': row['label'] if outgoing or row['symmetric'] else row['reverse_label'],
+            'note': row['note'],
+            'other': nodes[other],
+            'status': choice(StatusChoices, row['status']),
+            'status_value': row['status'],
+            'criticality': choice(CriticalityChoices, row['criticality']),
+            'criticality_value': row['criticality'],
+            'impact': choice(ImpactChoices, row['impact']),
+            'impact_value': row['impact'],
+            'relationship_id': row['relationship_id'],
+            'manual': row['origin'] == MANUAL,
+            'origin': ORIGIN_LABELS.get(row['origin'], row['origin']),
+            'group': row['group'],
+            'group_min': row['group_min'],
+            'link_count': row['link_count'],
+            'color': row['color'],
+            'paths': [path],
+        }
+        folded[fold_key] = entry
+        out[kind].append(entry)
+    for row in through:
+        source, target = (row['source_type_id'], row['source_id']), (row['target_type_id'], row['target_id'])
+        out['through'].append({
+            'source': nodes[source], 'target': nodes[target], 'label': row['label'], 'note': row['note'],
+            'impact': choice(ImpactChoices, row['impact']), 'impact_value': row['impact'],
+            'status': choice(StatusChoices, row['status']),
+            'status_value': row['status'], 'hops': _cabling(row, hop_nodes),
+        })
+    for name in ('needs', 'needed_by', 'other'):
+        out[name].sort(key=lambda r: (not r['manual'], r['label'], r['other']['label']))
+    out['through'].sort(key=lambda r: (r['source']['label'], r['target']['label']))
     return out
 
 
@@ -115,6 +177,9 @@ class RelationshipsTabView(generic.ObjectView):
             'base_template': get_default_template(type(instance)),
             'rows': rows,
             'paths': paths.analyse(request.user, (ct.pk, instance.pk)) if rows['needs'] else None,
+            'impact_url': f"{reverse('plugins:netbox_relationships:impact')}?object={object_key}",
+            'can_add': request.user.has_perm('netbox_relationships.add_relationship'),
+            'refreshing': jobs.refresh_waiting(),
             'object_key': object_key,
             'add_needs_url': f'{add_many}?object={object_key}&direction=needs&return_url={request.path}',
             'add_needed_by_url': f'{add_many}?object={object_key}&direction=needed_by&return_url={request.path}',

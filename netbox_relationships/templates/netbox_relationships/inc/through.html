@@ -1,0 +1,25 @@
+{% load i18n %}
+{# Links whose cable path runs through this object: what breaks if this cable, port or panel fails. #}
+<div class="card">
+  <h2 class="card-header" title="{% trans 'Links whose cable path runs through this object' %}">
+    {% trans "Links through here" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ rows|length }}</span>
+  </h2>
+  <table class="table table-hover nbrel-links">
+    {% for row in rows %}
+      <tr>
+        <td>
+          {% if row.source.url %}<a href="{{ row.source.url }}">{{ row.source.label }}</a>{% else %}{{ row.source.label }}{% endif %}
+          <span class="text-secondary">{{ row.label }}</span>
+          {% if row.target.url %}<a href="{{ row.target.url }}">{{ row.target.label }}</a>{% else %}{{ row.target.label }}{% endif %}
+          {% if row.status_value != 'active' %}<span class="badge text-bg-{{ row.status.1 }} ms-1">{{ row.status.0 }}</span>{% endif %}
+          <div class="nbrel-hops">
+            {{ row.note }}{% if row.hops %} {% trans "via" %}
+              {% for hop in row.hops %}{% if hop.url %}<a href="{{ hop.url }}">{{ hop.label }}</a>{% else %}{{ hop.label }}{% endif %}{% if not forloop.last %} &rsaquo; {% endif %}{% endfor %}
+            {% endif %}
+          </div>
+        </td>
+        <td class="nbrel-col-meta">{% if row.impact_value != 'none' %}<span class="badge text-bg-{{ row.impact.1 }}" title="{{ row.impact.0 }}">{% if row.impact_value == 'hard' %}{% trans "Hard" %}{% else %}{% trans "Soft" %}{% endif %}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+  </table>
+</div>

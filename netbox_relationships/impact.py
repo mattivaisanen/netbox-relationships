@@ -20,6 +20,8 @@ the "why" chain shown with each result.
 from collections import Counter, defaultdict
 
 from django.contrib.contenttypes.models import ContentType
+from django.db.models import Q
+from django.utils.translation import gettext as _
 
 from . import settings
 from .choices import ImpactChoices, ImpactStateChoices, ServiceKindChoices, StatusChoices
@@ -158,9 +160,11 @@ def analyse(user, failed, include_planned=None):
         if node_state == FAILED:
             continue
         entry = {k: v for k, v in nodes[node_id].items()}
-        entry.update(state=node_state, hops=hops[node_id], chain=_chain(node_id, via, nodes))
+        chain = _chain(node_id, via, nodes)
+        # The failed object it all comes from (a trunk cable, a switch): results are grouped by it.
+        entry.update(state=node_state, hops=hops[node_id], chain=chain, cause=chain[-1]['label'] if chain else '')
         affected.append(entry)
-    affected.sort(key=lambda e: (-_RANK[e['state']], _group_order(e), e['hops'], e['label']))
+    affected.sort(key=lambda e: (e['cause'], -_RANK[e['state']], _group_order(e), e['hops'], e['label']))
     failed_nodes = [nodes[node] for node in failed]
     return {
         'failed': failed_nodes,
@@ -192,9 +196,11 @@ def _link_counts(nodes):
     counts = {}
     for node in nodes:
         ct_id, pk = node
-        touching = EdgeIndex.objects.filter(_frontier_q({node}, 'source') | _frontier_q({node}, 'target'))
+        touching = EdgeIndex.objects.filter(
+            _frontier_q({node}, 'source') | _frontier_q({node}, 'target') | Q(hops__contains=[key(ct_id, pk)]),
+        )
         impacting = EdgeIndex.objects.filter(
-            _frontier_q({node}, 'target'), symmetric=False,
+            _frontier_q({node}, 'target') | Q(hops__contains=[key(ct_id, pk)]), symmetric=False,
         ).exclude(impact=ImpactChoices.NONE)
         counts[key(ct_id, pk)] = (touching.count(), impacting.count())
     return counts
@@ -209,10 +215,16 @@ def _chain(node_id, via, nodes):
         seen.add(current)
         node = nodes[current]
         step = via.get(current)
-        chain.append({
-            'label': node['label'], 'url': node['url'], 'hidden': node['hidden'],
-            'edge': step[0]['label'] if step else None,
-        })
+        edge = step[0]['label'] if step else None
+        if step and (step[0]['target_type_id'], step[0]['target_id']) != step[1] and \
+                (step[0]['source_type_id'], step[0]['source_id']) == current:
+            # A broken link: it leads past the failed cable, port or panel named next.
+            target = nodes.get((step[0]['target_type_id'], step[0]['target_id']))
+            if target and not target['hidden']:
+                edge = _('%(label)s %(target)s through') % {'label': edge, 'target': target['label']}
+            else:
+                edge = _('%(label)s, through') % {'label': edge}
+        chain.append({'label': node['label'], 'url': node['url'], 'hidden': node['hidden'], 'edge': edge})
         current = step[1] if step else None
     return chain
 

@@ -2,25 +2,28 @@
 {% load i18n %}
 
 {% block content %}
-<div class="d-flex flex-wrap gap-2 mb-3">
-  {% if perms.netbox_relationships.add_relationship %}
-    <a class="btn btn-primary" href="{{ add_needs_url }}"><i class="mdi mdi-arrow-down-bold"></i> {% trans "Add what it needs" %}</a>
-    <a class="btn btn-primary" href="{{ add_needed_by_url }}"><i class="mdi mdi-arrow-up-bold"></i> {% trans "Add what needs it" %}</a>
-  {% endif %}
-  <a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_relationships:relationship_list' %}?object={{ object_key }}">{% trans "Manage in list" %}</a>
-  <a class="btn btn-outline-danger" href="{% url 'plugins:netbox_relationships:impact' %}?object={{ object_key }}"><i class="mdi mdi-flash-alert-outline"></i> {% trans "Impact" %}</a>
+{% include 'netbox_relationships/inc/styles.html' %}
+{% if refreshing %}
+  <div class="alert alert-info d-flex align-items-center gap-2" role="status">
+    <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+    {% trans "Updating relationships after recent changes. This page shows the last finished state; reload in a moment." %}
+  </div>
+{% endif %}
+{% if paths.shared_cabling %}
+  <div class="alert alert-warning" role="alert">
+    <i class="mdi mdi-alert" aria-hidden="true"></i>
+    {% trans "Redundancy shares cabling: every redundant link runs through the same cables, ports or panels. They are listed under Path to the top." %}
+  </div>
+{% endif %}
+<div class="row mb-3 nbrel-page">
+  <div class="col col-md-6">
+    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Needs") rows=rows.needs direction='needs' help=_("What this object needs to work") %}
+    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Needed by") rows=rows.needed_by direction='needed_by' help=_("What stops or weakens if this object fails") %}
+    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Other links") rows=rows.other help=_("Connections and notes that carry no impact") %}
+  </div>
+  <div class="col col-md-6">
+    {% if paths %}{% include 'netbox_relationships/inc/paths.html' %}{% endif %}
+    {% if rows.through %}{% include 'netbox_relationships/inc/through.html' with rows=rows.through %}{% endif %}
+  </div>
 </div>
-<div class="card">
-  <h2 class="card-header">{% trans "Needs" %} <span class="text-muted fw-normal fs-6">&middot; {% trans "what this object needs to work" %}</span></h2>
-  {% include 'netbox_relationships/inc/edge_rows.html' with rows=rows.needs %}
-</div>
-<div class="card">
-  <h2 class="card-header">{% trans "Needed by" %} <span class="text-muted fw-normal fs-6">&middot; {% trans "what stops or weakens if this object fails" %}</span></h2>
-  {% include 'netbox_relationships/inc/edge_rows.html' with rows=rows.needed_by %}
-</div>
-<div class="card">
-  <h2 class="card-header">{% trans "Other links" %} <span class="text-muted fw-normal fs-6">&middot; {% trans "connections and notes that carry no impact" %}</span></h2>
-  {% include 'netbox_relationships/inc/edge_rows.html' with rows=rows.other %}
-</div>
-{% if paths %}{% include 'netbox_relationships/inc/paths.html' %}{% endif %}
 {% endblock %}

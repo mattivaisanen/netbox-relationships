@@ -52,6 +52,11 @@ menu = PluginMenu(
                 link_text=_('Service Map'),
                 permissions=['netbox_relationships.view_logicalservice'],
             ),
+            PluginMenuItem(
+                link='plugins:netbox_relationships:gaps',
+                link_text=_('Gaps'),
+                permissions=['netbox_relationships.view_relationship'],
+            ),
         )),
         (_('Setup'), (
             PluginMenuItem(

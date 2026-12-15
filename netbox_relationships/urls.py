@@ -6,6 +6,7 @@ from . import assets, views
 
 urlpatterns = [
     path('impact/', views.ImpactView.as_view(), name='impact'),
+    path('gaps/', views.GapsView.as_view(), name='gaps'),
     path('service-map/', views.ServiceMapView.as_view(), name='servicemap'),
     path('assets/<str:name>', assets.asset, name='asset'),
     path('links/', views.LinkListView.as_view(), name='link_list'),

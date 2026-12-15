@@ -74,7 +74,9 @@ def _chains(start, rows):
     """Every chain from `start` to a node with no further needs (at most MAX_PATHS)."""
     out = defaultdict(list)
     for row in rows:
-        out[_end(row, 'source')].append(_end(row, 'target'))
+        target = _end(row, 'target')
+        if target not in out[_end(row, 'source')]:  # parallel links make one chain, not two
+            out[_end(row, 'source')].append(target)
     chains, more = [], 0
     stack = [(start, [start])]
     while stack:

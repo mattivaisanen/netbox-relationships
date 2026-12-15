@@ -199,10 +199,12 @@ def resolve(user, node_ids):
         visible = {}
         if model is not None:
             queryset = model.objects.all()
-            if hasattr(queryset, 'restrict'):
+            if hasattr(queryset, 'restrict') and user is not None:
                 queryset = queryset.restrict(user, 'view')
             if model._meta.label_lower == 'dcim.device':
                 queryset = queryset.select_related('role')
+            elif _is_component(model):
+                queryset = queryset.select_related('device')
             visible = {obj.pk: obj for obj in queryset.filter(pk__in=pks)}
         for pk in pks:
             obj = visible.get(pk)
@@ -220,12 +222,25 @@ def resolve(user, node_ids):
                 url = obj.get_absolute_url()
             except Exception:
                 url = None
+            label = str(obj)
+            if _is_component(model) and obj.device_id:
+                label = f'{obj.device} {obj}'  # "R1" alone is ambiguous; "panel-a R1" is not.
             nodes[(ct_id, pk)] = {
-                'id': key(ct_id, pk), 'label': str(obj), 'kind': str(kind)[:1].upper() + str(kind)[1:],
+                'id': key(ct_id, pk), 'label': label, 'kind': str(kind)[:1].upper() + str(kind)[1:],
                 'group': _node_group(obj, model), 'url': url, 'status': status, 'status_color': status_color,
                 'hidden': False, 'object': obj,
             }
     return nodes
+
+
+def _is_component(model):
+    """Device components (ports, interfaces, bays): labelled together with their device."""
+    try:
+        field = model._meta.get_field('device')
+    except Exception:
+        return False
+    return field.is_relation and field.related_model._meta.label_lower == 'dcim.device' and \
+        model._meta.label_lower != 'dcim.device'
 
 
 def edge_dict(row, pending=()):

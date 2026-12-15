@@ -13,7 +13,7 @@ class NetBoxRelationshipsConfig(PluginConfig):
         'Typed relationships between any NetBox objects, links NetBox already knows, '
         'a dependency graph, impact analysis and a layered service map.'
     )
-    version = '0.2.1'
+    version = '0.3.0'
     author = 'Matti'
     base_url = 'relationships'
     # The oldest NetBox release the tests run on.
@@ -40,6 +40,11 @@ class NetBoxRelationshipsConfig(PluginConfig):
         # devices in tiers, the tiers decide the direction instead of the
         # distance from a gateway.
         'network_tiers': [],
+        # Work out network links in NetBox's background worker after a
+        # change, refresh_delay seconds later, so a burst of edits shares
+        # one run. False: work them out right after each save instead.
+        'refresh_in_background': True,
+        'refresh_delay': 5,
         # With tiers set, devices whose role is in no tier (servers,
         # firewalls, access points) sit below the last tier.
         'tier_endpoints': True,

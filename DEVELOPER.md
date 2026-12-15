@@ -18,15 +18,19 @@ How the plugin is put together, and why.
 
 | Module | Responsibility |
 |---|---|
-| `models.py` | `RelationshipType`, `Relationship`, `LogicalService`, `NetworkTier` and the `EdgeIndex` table. |
+| `models.py` | `RelationshipType`, `Relationship`, `LogicalService`, `NetworkTier`, `RelationshipRule`, `RuleTarget` and the `EdgeIndex` table. |
 | `validation.py` | Checks run by `Relationship.clean()`: allowed types, self links, duplicates, cardinality, loops. |
 | `derived.py` | Providers that read links from NetBox data (VM → cluster, cables, power, ...). Each one lists the models it watches. |
-| `topology.py` | Turns network cable paths into uplinks, peer links or plain connections, using the `network_tiers` setting. |
+| `gateways.py` | Finds gateway addresses (tag, FHRP/VIP role, optional position) and the devices holding them. |
+| `topology.py` | One link per cable path with its hops (cables, ports, panels, circuits); direction from tags, circuits, tiers or distance to a gateway. |
+| `rules.py` | Rule matching through NetBox filtersets; writes and refreshes rule links. |
+| `gaps.py` | The Gaps report: incomplete paths, prefixes without a gateway, undirected devices. |
+| `public.py` | Stable read-only functions for other plugins. |
 | `paths.py` | "Path to the top" on the Relationships tab: chains, single points of failure, redundant objects. |
 | `edges.py` | Writes `EdgeIndex` rows: one relationship, one provider for some objects, or a full rebuild. |
 | `signals.py` | Keeps the index current: relationship save/delete, provider-watched models, removal of an object's relationships when it is deleted, and a full rebuild after `migrate` when needed. |
 | `integrations.py` | Optional netbox-change-approval support: which relationships still wait for approval. |
-| `jobs.py`, `management/commands/` | Nightly rebuild job, `rebuild_relationship_index`, `prepare_relationships_uninstall`. |
+| `jobs.py`, `management/commands/` | Nightly rebuild job, queued network refresh job, `rebuild_relationship_index`, `prepare_relationships_uninstall`. |
 | `graph.py` | Walks the index around objects and returns nodes and edges the user may see. |
 | `impact.py` | Failure propagation and the "why" chain. |
 | `servicemap.py` | Sorts a business service's graph into layers. |
@@ -76,25 +80,31 @@ placeholders with no name.
 
 ## Network topology
 
-NetBox keeps a `CablePath` for every interface: the far end, through any
-patch panels. Tiers come from `NetworkTier` rows when any exist, else from
-the `network_tiers` setting. Saving a tier, or changing its roles, reruns
-the two uplink providers over everything once the transaction commits
-(`edges.refresh_network`). `topology.Links` reads those paths for a set of *nodes* (a
-device, or its virtual chassis if it is a member), and decides each
-link's direction from the device roles' tiers, with `uplink`/`downlink`
-interface tags overriding.
+`topology.Network` reads every enabled interface with a complete
+`CablePath` and makes one `Link` per interface pair. A link's `hops` are
+every node on the path (cables, front/rear ports, their patch panels,
+circuits), stored in `EdgeIndex.hops` (array, GIN index) so impact can find
+links through a failed cable or panel with one `hops && [...]` query.
+Virtual chassis members count as their chassis.
 
-Each link has exactly one owner, so a refresh rewrites only its own rows:
-the node that needs the other (an uplink), or the node with the lower key
-(peers and plain connections). Links to circuits are owned by the device
-end. Two providers share this code: `DeviceUplinkProvider` (owner: devices
-outside a chassis) and `ChassisUplinkProvider` (owner: virtual chassis).
+`Network.measure()` runs a breadth-first search from the gateway devices
+(`gateways.anchor_nodes()`) over active links, then over planned ones.
+`direction()` decides each link in this order: interface tags, circuits,
+tiers (both ends tiered), distance to a gateway, tiers with endpoints,
+else plain *connects to*.
 
-They refresh on a saved or deleted `CablePath` (both ends), a saved device
-(itself and its neighbours, since a role change can turn their links
-around) and a saved or deleted `TaggedItem` on an interface. A device
-leaving a virtual chassis is picked up by the nightly rebuild.
+`NetworkProvider` is a *whole* provider: any change it watches schedules
+one `edges.refresh_network()`, which rebuilds the network in memory and
+writes only the difference. The refresh runs in `jobs.RefreshNetworkJob`
+(`refresh_delay` seconds after the commit, one queued job at a time) or
+inline when `refresh_in_background` is off.
+
+## Rules
+
+`rules.py` resolves a rule's filter through the source model's NetBox
+filterset (`registry['filtersets']`). Rows carry origin `rule` and the
+rule's pk as owner. A save of any object re-checks only that object
+against enabled rules of its type; saving a rule rewrites that rule's rows.
 
 ## Impact
 

@@ -1,6 +1,4 @@
-<div class="nbr-chain">
-  {% for step in chain %}
-    <span class="nbr-hop{% if forloop.last %} border-danger text-danger fw-semibold{% endif %}">{% if step.url %}<a href="{{ step.url }}">{{ step.label }}</a>{% else %}{{ step.label }}{% endif %}</span>
-    {% if step.edge %}<span class="text-muted">{{ step.edge }}</span>{% endif %}
-  {% endfor %}
-</div>
+{# The "why" of an impact result: from the affected object down to the failed one. #}
+<span class="nbrel-wrap">
+  {% for step in chain %}{% if step.url %}<a href="{{ step.url }}"{% if forloop.last %} class="text-danger"{% endif %}>{{ step.label }}</a>{% else %}<span class="text-secondary">{{ step.label }}</span>{% endif %}{% if step.edge %} <span class="text-secondary">{{ step.edge }}</span> {% endif %}{% endfor %}
+</span>

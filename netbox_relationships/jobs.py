@@ -15,4 +15,46 @@ class RebuildRelationshipIndexJob(JobRunner):
     def run(self, *args, **kwargs):
         from .edges import rebuild
         counts = rebuild()
-        self.logger.info('Edges by origin: %s', ', '.join(f'{k}={v}' for k, v in sorted(counts.items())) or 'none')
+        summary = ', '.join(f'{k}={v}' for k, v in sorted(counts.items())) or 'none'
+        self.logger.info(f'Edges by origin: {summary}')
+
+
+class RefreshNetworkJob(JobRunner):
+    """
+    Work out the network links again after cables, interfaces, IP addresses
+    or tags changed. Queued by signals.schedule_network_refresh(), a few
+    seconds after the change, so a burst of edits (replacing a switch with
+    all its ports) shares one run.
+    """
+    class Meta:
+        name = 'Refresh network links'
+
+    def run(self, *args, **kwargs):
+        from .edges import refresh_network
+        added, removed = refresh_network()
+        self.logger.info(f'Network links: {added} added, {removed} removed')
+
+
+#: Job states that mean "a refresh is still to come". A running job is not
+#: in here: it may already have read the network, so a later change queues
+#: its own run.
+WAITING = ('pending', 'scheduled')
+
+
+def refresh_waiting():
+    """True while a network refresh is queued or running (pages show a notice)."""
+    from core.models import Job
+    return Job.objects.filter(name=RefreshNetworkJob.name, status__in=WAITING + ('running',)).exists()
+
+
+def queue_network_refresh(delay):
+    """Queue one refresh `delay` seconds from now, unless one is already waiting."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from core.models import Job
+
+    if Job.objects.filter(name=RefreshNetworkJob.name, status__in=WAITING).exists():
+        return
+    RefreshNetworkJob.enqueue(schedule_at=timezone.now() + timedelta(seconds=delay) if delay else None)

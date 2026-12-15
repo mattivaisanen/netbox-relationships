@@ -93,11 +93,18 @@ cluster hosts...). They can't be edited here; change the NetBox object
 instead and the link follows. Which kinds are on is set in
 [configuration.md](configuration.md#derived-links).
 
-Network cables only carry impact once **network tiers** are set
-(**Relationships → Network Tiers**: device roles from the top of the
-network down). Then a switch *uplinks to* the
-switch above it, through any patch panels, and impact analysis follows
-the whole network. See [configuration.md](configuration.md#network-tiers).
+Network cables become *uplinks to* links pointing toward each network's
+gateway, through any patch panels and trunks. Tag the gateway IP address
+`gateway` (FHRP and VIP addresses count by themselves). See
+[network.md](network.md).
+
+To link many objects at once by a filter, use [rules](rules.md).
+
+## Gaps
+
+**Relationships → Gaps** lists what keeps links from being worked out:
+cable paths that stop early, prefixes without a gateway, and cabled
+devices that got no direction.
 
 ## On object pages
 
@@ -118,6 +125,8 @@ the whole network. See [configuration.md](configuration.md#network-tiers).
   open it.
   Export as PNG, JSON or Mermaid.
 - **Impact button**: opens impact analysis for this object.
+- On cables, ports and patch panels the Relationships tab also lists
+  **links through here**: what breaks if this one fails.
 
 ## Impact analysis
 

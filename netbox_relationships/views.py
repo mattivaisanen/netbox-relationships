@@ -328,8 +328,15 @@ class ImpactView(ConditionalLoginRequiredMixin, View):
                 model.objects.all()
             name = add_form.cleaned_data['name'].strip()
             match = None
-            if hasattr(model, 'name'):
+            fields = {field.name for field in model._meta.get_fields()}
+            if 'name' in fields:
                 match = queryset.filter(name__iexact=name).first()
+            if match is None and 'label' in fields:
+                # Cables have a label, not a name.
+                match = queryset.filter(label__iexact=name).first()
+            if match is None and name.lstrip('#').isdigit():
+                # "#12" or "12": by ID, as NetBox shows unlabelled cables.
+                match = queryset.filter(pk=int(name.lstrip('#'))).first()
             if match is None:
                 messages.warning(request, _('No {type} named "{name}".').format(
                     type=model._meta.verbose_name, name=name,
@@ -350,6 +357,27 @@ class ImpactView(ConditionalLoginRequiredMixin, View):
             'include_planned': include_planned,
             'result': result,
             'query': '&'.join(f'object={k}' for k in keys),
+        })
+
+
+class GapsView(ConditionalLoginRequiredMixin, View):
+    """Where NetBox data is missing for automatic links (see gaps.py)."""
+    template_name = 'netbox_relationships/gaps.html'
+
+    def get(self, request):
+        from . import gaps, gateways
+
+        if not request.user.has_perm('netbox_relationships.view_relationship'):
+            return HttpResponseForbidden()
+        paths, paths_total = gaps.incomplete_paths(request.user)
+        prefixes, prefixes_total = gaps.prefixes_without_gateway(request.user)
+        devices, devices_total = gaps.undirected_devices(request.user)
+        return render(request, self.template_name, {
+            'paths': paths, 'paths_total': paths_total,
+            'prefixes': prefixes, 'prefixes_total': prefixes_total,
+            'devices': devices, 'devices_total': devices_total,
+            'gateway_tag': gateways.tag_slug(),
+            'limit': gaps.LIMIT,
         })
 
 

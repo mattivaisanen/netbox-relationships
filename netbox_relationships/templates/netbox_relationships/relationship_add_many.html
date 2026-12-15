@@ -13,7 +13,7 @@
       <div class="alert alert-danger">{% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}</div>
     {% endif %}
 
-    <h2 class="h3 mb-3">{{ obj }} <span class="text-muted fw-normal fs-5">{{ obj|meta:"verbose_name"|capfirst }}</span></h2>
+    <h2 class="card-title">{{ obj }} <span class="text-muted fw-normal">{{ obj|meta:"verbose_name"|capfirst }}</span></h2>
 
     <div class="mb-3">
       {% for radio in form.direction %}

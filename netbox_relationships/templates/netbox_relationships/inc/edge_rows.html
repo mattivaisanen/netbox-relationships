@@ -1,32 +1,53 @@
 {% load i18n %}
-<div class="table-responsive">
-  <table class="table table-hover mb-0">
-    <thead><tr>
-      <th>{% trans "Relationship" %}</th><th>{% trans "Object" %}</th><th>{% trans "Kind" %}</th>
-      <th>{% trans "Impact" %}</th><th>{% trans "Status" %}</th><th>{% trans "Criticality" %}</th>
-      <th>{% trans "Origin" %}</th><th></th>
-    </tr></thead>
-    <tbody>
+{% comment %}
+  One card of links on the Relationships tab. Expects: title, rows, help
+  (the header's title text) and, for Needs and Needed by, direction (shows
+  an Add button for users who may add relationships).
+{% endcomment %}
+<div class="card">
+  <h2 class="card-header" title="{{ help }}">
+    {{ title }}<span class="badge text-bg-secondary nbrel-count ms-2">{{ rows|length }}</span>
+    {% if direction and can_add %}
+      <div class="card-actions">
+        <a href="{% if direction == 'needs' %}{{ add_needs_url }}{% else %}{{ add_needed_by_url }}{% endif %}" class="btn btn-ghost-primary btn-sm">
+          <i class="mdi mdi-plus-thick" aria-hidden="true"></i> {% trans "Add" %}
+        </a>
+      </div>
+    {% endif %}
+  </h2>
+  {% if rows %}
+    <table class="table table-hover nbrel-links">
       {% for row in rows %}
         <tr>
-          <td>
-            <span class="d-inline-block rounded me-1 align-middle" style="width: 10px; height: 10px; background-color: #{{ row.color }}"></span>{{ row.label }}
-            {% if row.note %}<div class="small text-muted">{{ row.note }}</div>{% endif %}
+          <td class="nbrel-col-what">
+            {{ row.label }}{% if row.link_count > 1 %} <span class="badge text-bg-secondary nbrel-count">&times;{{ row.link_count }}</span>{% endif %}
+            {% if row.status_value != 'active' %}<span class="badge text-bg-{{ row.status.1 }} ms-1">{{ row.status.0 }}</span>{% endif %}
           </td>
-          <td>{% if row.other.url %}<a href="{{ row.other.url }}">{{ row.other.label }}</a>{% else %}<span class="text-muted">{{ row.other.label }}</span>{% endif %}</td>
-          <td>{{ row.other.kind }}</td>
           <td>
-            <span class="badge text-bg-{{ row.impact.1 }}">{{ row.impact.0 }}</span>
-            {% if row.group %}<div class="small text-muted" title="{% trans 'Redundancy group' %}"><i class="mdi mdi-shield-half-full"></i> {{ row.group }} ({% blocktrans with n=row.group_min %}needs {{ n }}{% endblocktrans %})</div>{% endif %}
+            {% if row.other.url %}<a href="{{ row.other.url }}">{{ row.other.label }}</a>{% else %}<span class="text-secondary">{{ row.other.label }}</span>{% endif %}
+            <span class="text-secondary small">{{ row.other.kind }}</span>
+            {% for path in row.paths %}
+              {% if path.hops or path.note and not row.manual %}
+                <div class="nbrel-hops">
+                  {% if path.note %}{{ path.note }}{% endif %}{% if path.hops %} {% trans "via" %}
+                    {% for hop in path.hops %}{% if hop.url %}<a href="{{ hop.url }}">{{ hop.label }}</a>{% else %}{{ hop.label }}{% endif %}{% if not forloop.last %} &rsaquo; {% endif %}{% endfor %}
+                  {% endif %}
+                </div>
+              {% endif %}
+            {% endfor %}
+            {% if row.manual and row.note %}<div class="nbrel-hops">{{ row.note }}</div>{% endif %}
           </td>
-          <td><span class="badge text-bg-{{ row.status.1 }}">{{ row.status.0 }}</span></td>
-          <td>{% if row.manual %}<span class="badge text-bg-{{ row.criticality.1 }}">{{ row.criticality.0 }}</span>{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>
-          <td>{% if row.manual %}<span class="badge text-bg-blue">{{ row.origin }}</span>{% else %}<span class="badge text-bg-secondary" title="{% trans 'Worked out from NetBox data, kept up to date automatically' %}">{% trans "NetBox" %}: {{ row.origin }}</span>{% endif %}</td>
-          <td class="text-end">{% if row.manual %}<a href="{% url 'plugins:netbox_relationships:relationship' pk=row.relationship_id %}" class="btn btn-sm btn-outline-secondary">{% trans "View" %}</a>{% endif %}</td>
+          <td class="nbrel-col-meta">
+            {% if row.impact_value != 'none' %}<span class="badge text-bg-{{ row.impact.1 }}" title="{{ row.impact.0 }}">{% if row.impact_value == 'hard' %}{% trans "Hard" %}{% else %}{% trans "Soft" %}{% endif %}</span>{% endif %}
+            {% if row.group %}<span class="badge text-bg-secondary" title="{% blocktrans with n=row.group_min %}Redundancy group: needs at least {{ n }}{% endblocktrans %}"><i class="mdi mdi-shield-half-full" aria-hidden="true"></i> {{ row.group }}</span>{% endif %}
+            <div class="small text-secondary">
+              {% if row.manual %}<a href="{% url 'plugins:netbox_relationships:relationship' pk=row.relationship_id %}">{% trans "Manual" %}</a>{% else %}{{ row.origin }}{% endif %}
+            </div>
+          </td>
         </tr>
-      {% empty %}
-        <tr><td colspan="8" class="text-muted">{% trans "None" %}</td></tr>
       {% endfor %}
-    </tbody>
-  </table>
+    </table>
+  {% else %}
+    <div class="card-body text-muted">{% trans "None" %}</div>
+  {% endif %}
 </div>

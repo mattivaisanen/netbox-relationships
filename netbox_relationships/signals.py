@@ -28,7 +28,7 @@ from django.db import models, router, transaction
 from django.db.models.deletion import Collector
 from django.db.models.signals import m2m_changed, post_delete, post_migrate, post_save, pre_delete
 
-from . import edges, rules
+from . import edges, jobs, rules, settings
 from .derived import PROVIDERS
 from .models import EdgeIndex, LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType, RuleTarget
 
@@ -70,6 +70,16 @@ def _tiers_changed(sender, **kwargs):
 
 
 def _run_network_refresh():
+    """
+    Hand the refresh to NetBox's background worker, or run it here when
+    refresh_in_background is off or the job queue can't be reached.
+    """
+    if settings.get('refresh_in_background'):
+        try:
+            jobs.queue_network_refresh(int(settings.get('refresh_delay') or 0))
+            return
+        except Exception:
+            logger.exception('Could not queue a network refresh; running it now instead')
     try:
         edges.refresh_network()
     except Exception:

@@ -11,6 +11,7 @@ tokens and permissions.
 | `relationships/` | Relationships |
 | `logical-services/` | Logical services |
 | `network-tiers/` | Network tiers (`name`, `slug`, `level`, `roles` as device role IDs) |
+| `rules/` | Rules (`source_type`, `source_filter`, `direction`, `type`, `target_type`, `targets` as IDs, plus impact, group and status fields) |
 
 These support the usual list, get, create, update, delete, bulk operations
 and filters. Relationships filter by `type` (slug), `type_id`, `status`,
@@ -72,3 +73,24 @@ The answer has `failed`, `affected` (each with `state`: `down`,
 business services, owners, tenants), `truncated`, and `links`: for each
 failed object that affected nothing, how many links it has and how many
 carry impact.
+
+## From other plugins
+
+`netbox_relationships.public` has read-only functions for other plugins.
+Their names and return values stay stable between releases.
+
+```python
+from django.apps import apps
+
+if apps.is_installed('netbox_relationships'):
+    from netbox_relationships.public import downstream_of
+
+    for entry in downstream_of(cable, user=request.user):
+        print(entry['label'], entry['state'])  # 'down', 'degraded' or 'at_risk'
+```
+
+| Function | Returns |
+|---|---|
+| `downstream_of(*objects, user=None)` | What fails, degrades or loses its spare when these objects fail. Works for cables, ports and patch panels too. |
+| `links_of(obj)` | Links that touch the object or run through it. |
+| `single_points_of(obj, user=None)` | `single_points`, `spares` and `shared_cabling` for the object. |

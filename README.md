@@ -25,10 +25,16 @@ Use it to answer two questions:
   machines on clusters, services on devices, cables, power feeds, circuits
   and virtual chassis members. Rack placement and IP/prefix links can be
   switched on.
-- **Your network's shape from its cables.** Put your device roles in
-  network tiers, from the top of the network down, and every cable (through patch panels)
-  becomes "uplinks to" the switch above. Stacks and switch pairs count as
-  one. No links to type in by hand.
+- **Your network's shape from its cables.** Tag each network's gateway
+  IP address `gateway` (FHRP and VIP addresses count by themselves), and
+  every cable path becomes "uplinks to", pointing toward the gateway.
+  Paths are followed through patch panels and trunks, so a cut trunk shows
+  everything behind it. Stacks and switch pairs count as one. Network
+  tiers are an optional override.
+- **Rules**: link every object that matches a filter (for example all VMs
+  with a tag) to one or more targets. Rule links stay current as objects
+  change.
+- A **Gaps** page listing what keeps links from being worked out.
 - **Redundancy.** Two uplinks, the hosts of a cluster or two database
   replicas back each other up: losing one leaves things **at risk**,
   losing all takes them **down**. Each object shows its single points of
@@ -39,8 +45,9 @@ Use it to answer two questions:
   **Dependency graph** tab and an **Impact** button. Add what an object
   needs, or what needs it, many objects at a time.
 - An **All links** list with every link and where it comes from.
-- An **impact analysis** page, a layered **service map** for each business
-  service, and a REST API for the graph and impact results.
+- An **impact analysis** page (also for cables, ports and patch panels), a
+  layered **service map** for each business service, and a REST API for
+  the graph and impact results.
 
 Graphs and impact results only show objects the user may view. Others
 appear as "Hidden object".
@@ -52,6 +59,7 @@ impact analysis until it is approved.
 ## Requirements
 
 - NetBox 4.7 or later (tested on 4.7.0).
+- NetBox's background worker (`netbox-rq`) running, for link updates.
 - No other plugins or Python packages. The graph library (Cytoscape.js) is
   bundled; nothing is loaded from the internet.
 
@@ -103,6 +111,8 @@ Then take `netbox_relationships` out of `PLUGINS`, restart NetBox and
 
 - [Installation, upgrading and uninstalling](docs/installation.md)
 - [Using the plugin](docs/usage.md)
+- [Network links](docs/network.md)
+- [Rules](docs/rules.md)
 - [Configuration](docs/configuration.md)
 - [REST API](docs/api.md)
 - [Developer notes](DEVELOPER.md)

@@ -11,6 +11,8 @@ TAB_MODELS = (
     'dcim.virtualchassis', 'virtualization.virtualmachine', 'virtualization.cluster', 'ipam.service',
     'ipam.prefix', 'ipam.vlan', 'ipam.ipaddress', 'circuits.circuit', 'circuits.providernetwork',
     'tenancy.tenant', 'netbox_relationships.logicalservice',
+    # Cabling: their tab lists the links whose cable path runs through them.
+    'dcim.cable', 'dcim.interface', 'dcim.frontport', 'dcim.rearport', 'wireless.wirelesslink',
 )
 
 #: Service map layers, top to bottom.
@@ -51,20 +53,20 @@ NETWORK_ROLE_WORDS = ('switch', 'router', 'firewall', 'spine', 'leaf', 'gateway'
 #: (name, slug, forward label, reverse label, category, impact, symmetric, color).
 #: Impact is only the default: each relationship can set its own.
 DEFAULT_TYPES = (
-    ('Depends on', 'depends-on', 'depends on', 'is required by', 'dependency', 'hard', False, '2f6fdf'),
-    ('Runs on', 'runs-on', 'runs on', 'hosts', 'hosting', 'hard', False, '6b7690'),
-    ('Connects to', 'connects-to', 'connects to', 'connects to', 'connectivity', 'none', True, '9aa3b2'),
-    ('Related to', 'related-to', 'is related to', 'is related to', 'informational', 'none', True, 'b0bec5'),
+    ('Depends on', 'depends-on', 'depends on', 'is required by', 'dependency', 'hard', False, '2196f3'),
+    ('Runs on', 'runs-on', 'runs on', 'hosts', 'hosting', 'hard', False, '607d8b'),
+    ('Connects to', 'connects-to', 'connects to', 'connects to', 'connectivity', 'none', True, '9e9e9e'),
+    ('Related to', 'related-to', 'is related to', 'is related to', 'informational', 'none', True, 'c0c0c0'),
 )
 
 #: More types an admin can add with "Add common types" on the types list.
 #: Installs from before 0.2.0 already have them; upgrades never remove them.
 COMMON_TYPES = (
-    ('Sends data to', 'sends-data-to', 'sends data to', 'receives data from', 'data_flow', 'soft', False, '1f7a6b'),
+    ('Sends data to', 'sends-data-to', 'sends data to', 'receives data from', 'data_flow', 'soft', False, '009688'),
     ('Backed up by', 'backed-up-by', 'is backed up by', 'backs up', 'dependency', 'soft', False, '795548'),
-    ('Replicates to', 'replicates-to', 'replicates to', 'is replicated from', 'data_flow', 'soft', False, '00838f'),
-    ('Managed by', 'managed-by', 'is managed by', 'manages', 'ownership', 'none', False, '6b4bb8'),
-    ('Monitored by', 'monitored-by', 'is monitored by', 'monitors', 'dependency', 'soft', False, '9e9d24'),
-    ('Powered by', 'powered-by', 'is powered by', 'powers', 'dependency', 'hard', False, 'e65100'),
+    ('Replicates to', 'replicates-to', 'replicates to', 'is replicated from', 'data_flow', 'soft', False, '00bcd4'),
+    ('Managed by', 'managed-by', 'is managed by', 'manages', 'ownership', 'none', False, '673ab7'),
+    ('Monitored by', 'monitored-by', 'is monitored by', 'monitors', 'dependency', 'soft', False, '4caf50'),
+    ('Powered by', 'powered-by', 'is powered by', 'powers', 'dependency', 'hard', False, 'ff9800'),
     ('Peer of', 'peer-of', 'is a peer of', 'is a peer of', 'informational', 'none', True, '607d8b'),
 )

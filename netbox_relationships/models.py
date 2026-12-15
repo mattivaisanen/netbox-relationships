@@ -78,7 +78,7 @@ class RelationshipType(OrganizationalModel):
         verbose_name=_('require a reason'), default=False,
         help_text=_('Every relationship of this type must have a description.'),
     )
-    color = ColorField(verbose_name=_('color'), default='6b7690')
+    color = ColorField(verbose_name=_('color'), default='9e9e9e')
 
     class Meta:
         ordering = ('name',)
@@ -394,7 +394,7 @@ class EdgeIndex(models.Model):
     symmetric = models.BooleanField(default=False)
     status = models.CharField(max_length=20, default=StatusChoices.ACTIVE)
     criticality = models.CharField(max_length=10, default=CriticalityChoices.MEDIUM)
-    color = models.CharField(max_length=6, default='6b7690')
+    color = models.CharField(max_length=6, default='9e9e9e')
     #: Redundancy group of the source: edges from one source with the same
     #: group back each other up; the source needs `group_min` of them.
     group = models.CharField(max_length=50, blank=True)

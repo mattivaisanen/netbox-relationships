@@ -62,6 +62,7 @@ class ObjectRelationships(PluginTemplateExtension):
             'needs_count': len(rows['needs']),
             'needed_by_count': len(rows['needed_by']),
             'other_count': len(rows['other']),
+            'through_count': len(rows['through']),
             'derived_count': sum(1 for row in all_rows if not row['manual']),
             'top': ranked[:5],
             'add_needs_url': f'{add_many}?object={object_key}&direction=needs&return_url={request.path}',

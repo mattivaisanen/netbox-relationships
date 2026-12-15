@@ -36,7 +36,11 @@ logger = logging.getLogger('netbox_relationships.signals')
 
 #: Apps whose objects never have relationships; their deletes are skipped
 #: without a query (change log, sessions, caches, ...).
-_SKIP_APPS = {'admin', 'auth', 'contenttypes', 'sessions', 'core', 'extras', 'users', 'django_rq', 'taggit'}
+#: Apps whose objects never get rules or links. 'migrations' is Django's own
+#: migration record: checking it mid-migrate would query tables not made yet.
+_SKIP_APPS = {
+    'admin', 'auth', 'contenttypes', 'sessions', 'core', 'extras', 'users', 'django_rq', 'taggit', 'migrations',
+}
 
 #: Keeps receivers alive: Django holds signal receivers weakly.
 _receivers = []
@@ -120,7 +124,9 @@ def _object_saved(sender, instance, raw=False, **kwargs):
     if sender._meta.app_label == APP_LABEL and sender is not LogicalService:
         return
     try:
-        rules.refresh_object(instance)
+        # A savepoint: a failed query here must not break the save it follows.
+        with transaction.atomic():
+            rules.refresh_object(instance)
     except Exception:
         logger.exception('Could not check relationship rules for %r', instance)
 
@@ -134,7 +140,8 @@ def _tags_changed(sender, instance, action=None, **kwargs):
     if not action or not action.startswith('post_') or not hasattr(instance, '_meta'):
         return
     try:
-        rules.refresh_object(instance)
+        with transaction.atomic():  # savepoint, as in _object_saved
+            rules.refresh_object(instance)
         if instance._meta.label_lower in ('dcim.interface', 'ipam.ipaddress'):
             schedule_network_refresh()
     except Exception:
@@ -241,9 +248,24 @@ def _needs_rebuild(plan):
     return not EdgeIndex.objects.exists()
 
 
+def _fully_migrated(using):
+    """True when every migration of this plugin is applied (the tables match the models)."""
+    from django.db import connections
+    from django.db.migrations.loader import MigrationLoader
+
+    loader = MigrationLoader(connections[using], ignore_no_migrations=True)
+    leaves = loader.graph.leaf_nodes(APP_LABEL)
+    return all(leaf in loader.applied_migrations for leaf in leaves)
+
+
 def _migrated(sender, using='default', plan=None, **kwargs):
     """Rebuild the index after this plugin's migrations ran, or when it is empty."""
     try:
+        if not _fully_migrated(using):
+            # A partial migrate (another app only, or up to an older migration):
+            # the tables don't match the models yet, so leave the index alone.
+            logger.info('netbox_relationships: migrations not fully applied; index rebuild skipped')
+            return
         if not _needs_rebuild(plan):
             return
         counts = edges.rebuild()

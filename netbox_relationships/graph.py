@@ -239,8 +239,10 @@ def _is_component(model):
         field = model._meta.get_field('device')
     except Exception:
         return False
-    return field.is_relation and field.related_model._meta.label_lower == 'dcim.device' and \
-        model._meta.label_lower != 'dcim.device'
+    # Only a real foreign key: a reverse relation or generic relation named
+    # "device" (some plugins have them) can't be used in select_related().
+    return getattr(field, 'many_to_one', False) and getattr(field, 'concrete', False) and \
+        field.related_model is not None and field.related_model._meta.label_lower == 'dcim.device'
 
 
 def edge_dict(row, pending=()):

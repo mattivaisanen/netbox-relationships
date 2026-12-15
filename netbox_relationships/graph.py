@@ -267,6 +267,27 @@ def edge_dict(row, pending=()):
     }
 
 
+def _add_chassis(hops, edges):
+    """
+    Stack members in the graph bring their virtual chassis and the other
+    members along, so a stack is drawn as one box even when the walk only
+    reached a member (links sit on the members, not on the chassis).
+    """
+    chassis_rows = list(EdgeIndex.objects.filter(origin='virtual_chassis').filter(
+        _frontier_q(set(hops), 'target') | _frontier_q(set(hops), 'source'),
+    ).values('source_type_id', 'source_id'))
+    stacks = {(row['source_type_id'], row['source_id']) for row in chassis_rows}
+    if not stacks:
+        return
+    for row in EdgeIndex.objects.filter(origin='virtual_chassis').filter(_frontier_q(stacks, 'source')).values(
+            *EDGE_FIELDS):
+        stack, member = (row['source_type_id'], row['source_id']), (row['target_type_id'], row['target_id'])
+        level = min((hops[n] for n in (stack, member) if n in hops), default=0)
+        hops.setdefault(stack, level)
+        hops.setdefault(member, level)
+        edges[row['pk']] = row
+
+
 def build(user, roots, direction=BOTH, depth=None, filters=None):
     """
     The graph around `roots` (iterable of (ct, pk)) as a JSON-ready dict:
@@ -284,6 +305,8 @@ def build(user, roots, direction=BOTH, depth=None, filters=None):
             hops[node] = min(level, hops.get(node, level))
         edges.update(found_edges)
         truncated = truncated or cut
+    if filters.derived:
+        _add_chassis(hops, edges)
 
     nodes = resolve(user, hops)
     omit = settings.get('hidden_nodes') == 'omit'

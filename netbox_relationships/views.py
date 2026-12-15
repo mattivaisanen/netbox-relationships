@@ -18,7 +18,7 @@ from . import filtersets, forms, impact, servicemap, settings, tables, tabs
 from .choices import ImpactChoices
 from .constants import COMMON_TYPES, MANUAL
 from .graph import EDGE_FIELDS, key, parse_key, resolve
-from .models import EdgeIndex, LogicalService, NetworkTier, Relationship, RelationshipType
+from .models import EdgeIndex, LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType
 
 #
 # Relationship types
@@ -224,6 +224,79 @@ class NetworkTierBulkDeleteView(generic.BulkDeleteView):
     queryset = NetworkTier.objects.all()
     filterset = filtersets.NetworkTierFilterSet
     table = tables.NetworkTierTable
+
+
+#
+# Relationship rules
+#
+
+@register_model_view(RelationshipRule, 'list', path='', detail=False)
+class RelationshipRuleListView(generic.ObjectListView):
+    queryset = RelationshipRule.objects.select_related('type', 'source_type').prefetch_related('rule_targets', 'tags')
+    filterset = filtersets.RelationshipRuleFilterSet
+    filterset_form = forms.RelationshipRuleFilterForm
+    table = tables.RelationshipRuleTable
+
+
+@register_model_view(RelationshipRule)
+class RelationshipRuleView(generic.ObjectView):
+    queryset = RelationshipRule.objects.select_related('type', 'source_type')
+
+    def get_extra_context(self, request, instance):
+        from . import rules
+
+        model = instance.source_type.model_class()
+        matching = rules.matches(instance)
+        if model is not None and hasattr(matching, 'restrict'):
+            matching = matching.restrict(request.user, 'view')
+        count = matching.count() if model is not None else 0
+        list_url = None
+        if model is not None:
+            try:
+                from django.urls import reverse
+
+                from utilities.views import get_viewname
+                list_url = reverse(get_viewname(model, 'list'))
+                query = rules._query(instance.source_filter).urlencode()
+                list_url = f'{list_url}?{query}' if query else list_url
+            except Exception:
+                list_url = None
+        return {
+            'match_count': count,
+            'matches': list(matching[:20]) if model is not None else [],
+            'list_url': list_url,
+            'targets': instance.targets,
+            'link_count': EdgeIndex.objects.filter(
+                origin=rules.RULE, owner_type=ContentType.objects.get_for_model(instance), owner_id=instance.pk,
+            ).count(),
+        }
+
+
+@register_model_view(RelationshipRule, 'add', detail=False)
+@register_model_view(RelationshipRule, 'edit')
+class RelationshipRuleEditView(generic.ObjectEditView):
+    queryset = RelationshipRule.objects.all()
+    form = forms.RelationshipRuleForm
+
+
+@register_model_view(RelationshipRule, 'delete')
+class RelationshipRuleDeleteView(generic.ObjectDeleteView):
+    queryset = RelationshipRule.objects.all()
+
+
+@register_model_view(RelationshipRule, 'bulk_edit', path='edit', detail=False)
+class RelationshipRuleBulkEditView(generic.BulkEditView):
+    queryset = RelationshipRule.objects.all()
+    filterset = filtersets.RelationshipRuleFilterSet
+    table = tables.RelationshipRuleTable
+    form = forms.RelationshipRuleBulkEditForm
+
+
+@register_model_view(RelationshipRule, 'bulk_delete', path='delete', detail=False)
+class RelationshipRuleBulkDeleteView(generic.BulkDeleteView):
+    queryset = RelationshipRule.objects.all()
+    filterset = filtersets.RelationshipRuleFilterSet
+    table = tables.RelationshipRuleTable
 
 
 #

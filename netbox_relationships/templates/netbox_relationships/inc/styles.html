@@ -1,0 +1,28 @@
+{# The few styles NetBox lacks, shared by the plugin's pages. Tabler variables only, so dark mode works. #}
+<style>
+  /*
+   * Attribute cards: the label column is a quarter of the card, so labels
+   * and values line up down each card and across both columns of a page.
+   */
+  .nbrel-attrs { table-layout: fixed; }
+  .nbrel-attrs th[scope="row"] { width: 25%; }
+  .nbrel-attrs td { overflow-wrap: break-word; }
+  /* Every card's content starts and ends on the header's inset. */
+  .nbrel-page .card table tr > :first-child { padding-left: .75rem; }
+  .nbrel-page .card table tr > :last-child { padding-right: .75rem; }
+  .nbrel-page .card-header .card-actions { margin-right: 0; }
+  /* Count badges are one size, in a header or in a row; a header badge doesn't make the header taller. */
+  .nbrel-count { --tblr-badge-font-size: .75rem; }
+  .card-header .nbrel-count { margin-block: -.125rem; }
+  /* Long names, filters and paths break inside their card. */
+  .nbrel-wrap { overflow-wrap: anywhere; }
+  /* Link rows: the other end gets the room, kind and origin stay narrow. */
+  .nbrel-links { table-layout: fixed; }
+  .nbrel-links .nbrel-col-what { width: 25%; }
+  .nbrel-links .nbrel-col-meta { width: 30%; text-align: end; }
+  .nbrel-links td { overflow-wrap: break-word; }
+  /* A link's hops (cables, ports, panels) as a compact trace under the row. */
+  .nbrel-hops { font-size: .75rem; color: var(--tblr-secondary); }
+  .nbrel-hops a { color: inherit; text-decoration: underline dotted; }
+  .nbrel-act { width: 3.5rem; text-align: end; white-space: nowrap; }
+</style>

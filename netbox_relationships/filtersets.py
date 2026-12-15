@@ -7,9 +7,16 @@ from netbox.filtersets import OrganizationalModelFilterSet, PrimaryModelFilterSe
 from tenancy.filtersets import TenancyFilterSet
 from utilities.filters import ContentTypeFilter
 
-from .choices import CategoryChoices, CriticalityChoices, ImpactChoices, ServiceKindChoices, StatusChoices
+from .choices import (
+    CategoryChoices,
+    CriticalityChoices,
+    ImpactChoices,
+    RuleDirectionChoices,
+    ServiceKindChoices,
+    StatusChoices,
+)
 from .graph import parse_key
-from .models import LogicalService, NetworkTier, Relationship, RelationshipType
+from .models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType
 
 
 class RelationshipTypeFilterSet(OrganizationalModelFilterSet):
@@ -95,3 +102,26 @@ class NetworkTierFilterSet(OrganizationalModelFilterSet):
         if not value.strip():
             return queryset
         return queryset.filter(Q(name__icontains=value) | Q(description__icontains=value))
+
+
+class RelationshipRuleFilterSet(PrimaryModelFilterSet):
+    type_id = django_filters.ModelMultipleChoiceFilter(queryset=RelationshipType.objects.all(), label=_('Type (ID)'))
+    type = django_filters.ModelMultipleChoiceFilter(
+        field_name='type__slug', queryset=RelationshipType.objects.all(), to_field_name='slug', label=_('Type (slug)'),
+    )
+    source_type = ContentTypeFilter()
+    direction = django_filters.MultipleChoiceFilter(choices=RuleDirectionChoices)
+    status = django_filters.MultipleChoiceFilter(choices=StatusChoices)
+    criticality = django_filters.MultipleChoiceFilter(choices=CriticalityChoices)
+
+    class Meta:
+        model = RelationshipRule
+        fields = ('id', 'name', 'enabled', 'source_filter', 'label', 'group', 'description')
+
+    def search(self, queryset, name, value):
+        if not value.strip():
+            return queryset
+        return queryset.filter(
+            Q(name__icontains=value) | Q(description__icontains=value) | Q(source_filter__icontains=value)
+            | Q(label__icontains=value)
+        )

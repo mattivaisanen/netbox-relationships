@@ -115,14 +115,20 @@ def _object_saved(sender, instance, raw=False, **kwargs):
         logger.exception('Could not check relationship rules for %r', instance)
 
 
-def _tag_changed(sender, instance, **kwargs):
-    """A tag added to or removed from an object can make it match a rule, or stop matching."""
+def _tags_changed(sender, instance, action=None, **kwargs):
+    """
+    Tags added to or removed from an object (taggit sends m2m_changed, not
+    a save): it may start or stop matching a rule, and tags on interfaces
+    (uplink, downlink) and IP addresses (gateway) can turn network links.
+    """
+    if not action or not action.startswith('post_') or not hasattr(instance, '_meta'):
+        return
     try:
-        obj = instance.content_object
-        if obj is not None:
-            rules.refresh_object(obj)
+        rules.refresh_object(instance)
+        if instance._meta.label_lower in ('dcim.interface', 'ipam.ipaddress'):
+            schedule_network_refresh()
     except Exception:
-        logger.exception('Could not check relationship rules after a tag change')
+        logger.exception('Could not check relationship links after a tag change')
 
 
 def _object_deleting(sender, instance, origin=None, **kwargs):
@@ -201,8 +207,7 @@ def connect():
     # Every model: an object saved may start or stop matching a rule.
     post_save.connect(_object_saved, dispatch_uid=_uid('object_saved_rules'))
     from extras.models import TaggedItem
-    post_save.connect(_tag_changed, sender=TaggedItem, dispatch_uid=_uid('tag_saved_rules'))
-    post_delete.connect(_tag_changed, sender=TaggedItem, dispatch_uid=_uid('tag_deleted_rules'))
+    m2m_changed.connect(_tags_changed, sender=TaggedItem, dispatch_uid=_uid('tags_changed'))
 
     # One connection per model, so deletes of Django internals, change log
     # entries and the like never reach the receiver.

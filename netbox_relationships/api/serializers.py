@@ -13,11 +13,12 @@ from ..choices import (
     CategoryChoices,
     CriticalityChoices,
     ImpactChoices,
+    RuleDirectionChoices,
     ServiceKindChoices,
     StatusChoices,
 )
 from ..forms import linkable_types
-from ..models import LogicalService, NetworkTier, Relationship, RelationshipType
+from ..models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType, RuleTarget
 
 
 class RelationshipTypeSerializer(NetBoxModelSerializer):
@@ -87,3 +88,69 @@ class NetworkTierSerializer(NetBoxModelSerializer):
             'comments', 'tags', 'custom_fields', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'slug', 'level', 'description')
+
+
+class RuleTargetField(serializers.Field):
+    """A rule's targets: [{"object_type": "dcim.device", "object_id": 5}, ...]."""
+
+    def to_representation(self, rule):
+        return [
+            {'object_type': f'{t.target_type.app_label}.{t.target_type.model}', 'object_id': t.target_id}
+            for t in rule.rule_targets.select_related('target_type')
+        ]
+
+    def to_internal_value(self, data):
+        if not isinstance(data, list):
+            raise serializers.ValidationError('A list of {"object_type", "object_id"} objects.')
+        found = []
+        for item in data:
+            try:
+                app_label, model = str(item['object_type']).lower().split('.', 1)
+                content_type = ContentType.objects.get_by_natural_key(app_label, model)
+                object_id = int(item['object_id'])
+            except (KeyError, TypeError, ValueError, ContentType.DoesNotExist):
+                raise serializers.ValidationError(f'Not an object: {item!r}')
+            model_class = content_type.model_class()
+            if model_class is None or not model_class.objects.filter(pk=object_id).exists():
+                raise serializers.ValidationError(f'No such object: {item!r}')
+            found.append((content_type, object_id))
+        # source='*': the value is merged into validated_data under this key.
+        return {'targets': found}
+
+
+class RelationshipRuleSerializer(NetBoxModelSerializer):
+    source_type = ContentTypeField(queryset=linkable_types())
+    direction = ChoiceField(choices=RuleDirectionChoices, required=False)
+    type = RelationshipTypeSerializer(nested=True)
+    status = ChoiceField(choices=StatusChoices, required=False)
+    criticality = ChoiceField(choices=CriticalityChoices, required=False)
+    impact = ChoiceField(choices=ImpactChoices, required=False, allow_blank=True)
+    targets = RuleTargetField(source='*', required=False)
+
+    class Meta:
+        model = RelationshipRule
+        fields = (
+            'id', 'url', 'display_url', 'display', 'name', 'enabled', 'source_type', 'source_filter', 'direction',
+            'type', 'targets', 'status', 'criticality', 'impact', 'label', 'group', 'group_min', 'description',
+            'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
+        )
+        brief_fields = ('id', 'url', 'display', 'name', 'enabled', 'description')
+
+    def _save_targets(self, rule, targets):
+        if targets is None:
+            return
+        rule.rule_targets.all().delete()
+        for content_type, object_id in targets:
+            RuleTarget.objects.get_or_create(rule=rule, target_type=content_type, target_id=object_id)
+
+    def create(self, validated_data):
+        targets = validated_data.pop('targets', None)
+        rule = super().create(validated_data)
+        self._save_targets(rule, targets)
+        return rule
+
+    def update(self, instance, validated_data):
+        targets = validated_data.pop('targets', None)
+        rule = super().update(instance, validated_data)
+        self._save_targets(rule, targets)
+        return rule

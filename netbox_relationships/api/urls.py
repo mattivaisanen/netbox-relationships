@@ -9,6 +9,7 @@ router.register('relationship-types', views.RelationshipTypeViewSet)
 router.register('relationships', views.RelationshipViewSet)
 router.register('logical-services', views.LogicalServiceViewSet)
 router.register('network-tiers', views.NetworkTierViewSet)
+router.register('rules', views.RelationshipRuleViewSet)
 
 urlpatterns = [
     path('graph/', views.GraphView.as_view(), name='graph'),

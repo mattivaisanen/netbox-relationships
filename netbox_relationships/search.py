@@ -1,6 +1,6 @@
 from netbox.search import SearchIndex
 
-from .models import LogicalService, NetworkTier, Relationship, RelationshipType
+from .models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType
 
 
 class RelationshipTypeIndex(SearchIndex):
@@ -40,4 +40,15 @@ class NetworkTierIndex(SearchIndex):
     )
 
 
-indexes = (RelationshipTypeIndex, RelationshipIndex, LogicalServiceIndex, NetworkTierIndex)
+class RelationshipRuleIndex(SearchIndex):
+    model = RelationshipRule
+    fields = (
+        ('name', 100),
+        ('label', 300),
+        ('description', 500),
+        ('comments', 5000),
+    )
+    display_attrs = ('type', 'status')
+
+
+indexes = (RelationshipTypeIndex, RelationshipIndex, LogicalServiceIndex, NetworkTierIndex, RelationshipRuleIndex)

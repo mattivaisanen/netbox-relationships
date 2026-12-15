@@ -20,6 +20,14 @@ menu = PluginMenu(
                 buttons=_add('plugins:netbox_relationships:relationship_add', 'netbox_relationships.add_relationship'),
             ),
             PluginMenuItem(
+                link='plugins:netbox_relationships:relationshiprule_list',
+                link_text=_('Rules'),
+                permissions=['netbox_relationships.view_relationshiprule'],
+                buttons=_add(
+                    'plugins:netbox_relationships:relationshiprule_add', 'netbox_relationships.add_relationshiprule',
+                ),
+            ),
+            PluginMenuItem(
                 link='plugins:netbox_relationships:link_list',
                 link_text=_('All Links'),
                 permissions=['netbox_relationships.view_relationship'],

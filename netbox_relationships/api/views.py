@@ -6,7 +6,7 @@ from netbox.api.authentication import IsAuthenticatedOrLoginNotRequired
 from netbox.api.viewsets import NetBoxModelViewSet
 
 from .. import filtersets, graph, impact
-from ..models import LogicalService, NetworkTier, Relationship, RelationshipType
+from ..models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType
 from . import serializers
 
 PERMISSION = 'netbox_relationships.view_relationship'
@@ -28,6 +28,12 @@ class LogicalServiceViewSet(NetBoxModelViewSet):
     queryset = LogicalService.objects.select_related('parent', 'tenant').prefetch_related('tags')
     serializer_class = serializers.LogicalServiceSerializer
     filterset_class = filtersets.LogicalServiceFilterSet
+
+
+class RelationshipRuleViewSet(NetBoxModelViewSet):
+    queryset = RelationshipRule.objects.select_related('type', 'source_type').prefetch_related('tags')
+    serializer_class = serializers.RelationshipRuleSerializer
+    filterset_class = filtersets.RelationshipRuleFilterSet
 
 
 class NetworkTierViewSet(NetBoxModelViewSet):

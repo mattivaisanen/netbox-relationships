@@ -1,0 +1,92 @@
+{% extends 'generic/object.html' %}
+{% load helpers %}
+{% load plugins %}
+{% load i18n %}
+
+{% block content %}
+{% include 'netbox_relationships/inc/styles.html' %}
+{% if not object.enabled %}
+  <div class="alert alert-warning" role="alert">
+    <i class="mdi mdi-pause-circle-outline"></i> {% trans "This rule is switched off: it makes no links." %}
+  </div>
+{% endif %}
+<div class="row mb-3 nbrel-page">
+  <div class="col col-md-6">
+    <div class="card">
+      <h2 class="card-header">{% trans "Rule" %}</h2>
+      <table class="table table-hover attr-table nbrel-attrs">
+        <tr><th scope="row">{% trans "Name" %}</th><td>{{ object.name }}</td></tr>
+        <tr><th scope="row">{% trans "Enabled" %}</th><td>{% checkmark object.enabled %}</td></tr>
+        <tr><th scope="row">{% trans "Status" %}</th><td>{% badge object.get_status_display bg_color=object.get_status_color %}</td></tr>
+        <tr><th scope="row">{% trans "Criticality" %}</th><td>{% badge object.get_criticality_display bg_color=object.get_criticality_color %}</td></tr>
+        <tr><th scope="row">{% trans "Description" %}</th><td>{{ object.description|placeholder }}</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h2 class="card-header">{% trans "Link" %}</h2>
+      <table class="table table-hover attr-table nbrel-attrs">
+        <tr><th scope="row">{% trans "Direction" %}</th><td>{{ object.get_direction_display }}</td></tr>
+        <tr><th scope="row">{% trans "Type" %}</th><td>{% badge object.type hex_color=object.type.color url=object.type.get_absolute_url %}</td></tr>
+        <tr>
+          <th scope="row">{% trans "Impact" %}</th>
+          <td>{{ object.effective_impact|title }}{% if not object.impact %} <span class="text-secondary small">({% trans "from the type" %})</span>{% endif %}</td>
+        </tr>
+        <tr><th scope="row">{% trans "Label" %}</th><td>{{ object.label|placeholder }}</td></tr>
+        <tr>
+          <th scope="row">{% trans "Redundancy group" %}</th>
+          <td>{% if object.group %}{{ object.group }} <span class="text-secondary small">({% blocktrans with n=object.group_min %}needs at least {{ n }}{% endblocktrans %})</span>{% else %}{{ ''|placeholder }}{% endif %}</td>
+        </tr>
+        <tr><th scope="row">{% trans "Links made" %}</th><td>{{ link_count }}</td></tr>
+      </table>
+    </div>
+    {% include 'inc/panels/tags.html' %}
+    {% include 'inc/panels/comments.html' %}
+    {% plugin_left_page object %}
+  </div>
+  <div class="col col-md-6">
+    <div class="card">
+      <h2 class="card-header">
+        {% trans "Targets" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ targets|length }}</span>
+      </h2>
+      {% if targets %}
+        <table class="table table-hover">
+          {% for target in targets %}
+            <tr><td>{{ target|linkify }}</td><td class="text-secondary text-end">{{ target|meta:"verbose_name"|capfirst }}</td></tr>
+          {% endfor %}
+        </table>
+      {% else %}
+        <div class="card-body text-muted">{% trans "None" %}</div>
+      {% endif %}
+    </div>
+    <div class="card">
+      <h2 class="card-header">
+        {% trans "Matching objects" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ match_count }}</span>
+        {% if list_url %}
+          <div class="card-actions">
+            <a href="{{ list_url }}" class="btn btn-ghost-secondary btn-sm">
+              <i class="mdi mdi-format-list-bulleted" aria-hidden="true"></i> {% trans "View all" %}
+            </a>
+          </div>
+        {% endif %}
+      </h2>
+      <table class="table table-hover attr-table nbrel-attrs">
+        <tr><th scope="row">{% trans "Object type" %}</th><td>{{ object.source_type.model_class|meta:"verbose_name"|capfirst }}</td></tr>
+        <tr><th scope="row">{% trans "Filter" %}</th><td>{% if object.source_filter %}<span class="font-monospace nbrel-wrap">{{ object.source_filter }}</span>{% else %}<span class="text-secondary">{% trans "Every object of the type" %}</span>{% endif %}</td></tr>
+      </table>
+      {% if matches %}
+        <table class="table table-hover">
+          {% for obj in matches %}
+            <tr><td>{{ obj|linkify }}</td></tr>
+          {% endfor %}
+          {% if match_count > matches|length %}
+            <tr><td class="text-secondary">{% blocktrans with n=match_count|add:"-20" %}and {{ n }} more{% endblocktrans %}</td></tr>
+          {% endif %}
+        </table>
+      {% else %}
+        <div class="card-body text-muted">{% trans "None" %}</div>
+      {% endif %}
+    </div>
+    {% plugin_right_page object %}
+  </div>
+</div>
+{% endblock %}

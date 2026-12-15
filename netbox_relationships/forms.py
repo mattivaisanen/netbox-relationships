@@ -22,6 +22,7 @@ from utilities.forms import BOOLEAN_WITH_BLANK_CHOICES, add_blank_choice
 from utilities.forms.fields import (
     ColorField,
     CommentField,
+    ContentTypeChoiceField,
     ContentTypeMultipleChoiceField,
     CSVChoiceField,
     CSVContentTypeField,
@@ -35,17 +36,19 @@ from utilities.forms.fields import (
 )
 from utilities.forms.mixins import GenericObjectFormMixin
 from utilities.forms.rendering import FieldSet
-from utilities.forms.widgets import BulkEditNullBooleanSelect
+from utilities.forms.utils import get_field_value
+from utilities.forms.widgets import BulkEditNullBooleanSelect, HTMXSelect
 
 from .choices import (
     CardinalityChoices,
     CategoryChoices,
     CriticalityChoices,
     ImpactChoices,
+    RuleDirectionChoices,
     ServiceKindChoices,
     StatusChoices,
 )
-from .models import LogicalService, NetworkTier, Relationship, RelationshipType
+from .models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType, RuleTarget
 
 
 def linkable_types():
@@ -522,3 +525,128 @@ class NetworkTierFilterForm(OrganizationalModelFilterSetForm):
     model = NetworkTier
     fieldsets = (FieldSet('q', 'filter_id', 'tag'),)
     tag = TagFilterField(model)
+
+
+#
+# Relationship rules
+#
+
+def filterable_types():
+    """Linkable object types that NetBox can filter (they have a filter set)."""
+    from netbox.registry import registry
+    labels = set(registry['filtersets'])
+    return linkable_types().filter(pk__in=[
+        ct.pk for ct in linkable_types() if f'{ct.app_label}.{ct.model}' in labels
+    ])
+
+
+def _type_label(ct):
+    return str(ct.model_class()._meta.verbose_name).capitalize() if ct.model_class() else ct.model
+
+
+class RelationshipRuleForm(PrimaryModelForm):
+    """
+    A rule: which objects (type and filter), which way, and the target
+    objects. Changing either object type redraws the form (HTMX), so the
+    target search fits the type picked.
+    """
+    source_type = ContentTypeChoiceField(
+        label=_('Object type'), queryset=ContentType.objects.none(), widget=HTMXSelect(),
+        help_text=_('The kind of objects the rule picks.'),
+    )
+    source_filter = forms.CharField(
+        label=_('Filter'), max_length=1000, required=False,
+        help_text=_('Filter the list view of that type, then paste its address (or the part after "?"). '
+                    'Empty: every object of the type.'),
+    )
+    target_type = ContentTypeChoiceField(
+        label=_('Target type'), queryset=ContentType.objects.none(), widget=HTMXSelect(),
+    )
+    targets = DynamicModelMultipleChoiceField(label=_('Targets'), queryset=Device.objects.none(), required=False)
+    type = DynamicModelChoiceField(label=_('Relationship type'), queryset=RelationshipType.objects.all())
+    comments = CommentField()
+
+    fieldsets = (
+        FieldSet('name', 'enabled', 'description', 'tags', name=_('Rule')),
+        FieldSet('source_type', 'source_filter', name=_('Objects')),
+        FieldSet('direction', 'type', 'target_type', 'targets', name=_('Link')),
+        FieldSet('impact', 'label', 'group', 'group_min', 'status', 'criticality', name=_('Details')),
+    )
+
+    class Meta:
+        model = RelationshipRule
+        fields = (
+            'name', 'enabled', 'source_type', 'source_filter', 'direction', 'type', 'impact', 'label', 'group',
+            'group_min', 'status', 'criticality', 'description', 'owner', 'comments', 'tags',
+        )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['source_type'].queryset = filterable_types()
+        self.fields['target_type'].queryset = linkable_types()
+        for name in ('source_type', 'target_type'):
+            self.fields[name].label_from_instance = _type_label
+        # The target type: picked on the form, else the type of the rule's targets.
+        if self.instance.pk and not get_field_value(self, 'target_type'):
+            first = self.instance.rule_targets.first()
+            if first is not None:
+                self.initial['target_type'] = first.target_type_id
+                self.initial['targets'] = list(self.instance.rule_targets.filter(
+                    target_type_id=first.target_type_id).values_list('target_id', flat=True))
+        target_type = get_field_value(self, 'target_type')
+        content_type = ContentType.objects.filter(pk=target_type).first() if str(target_type).isdigit() else None
+        if content_type is not None and content_type.model_class() is not None:
+            self.fields['targets'].queryset = content_type.model_class().objects.all()
+            self.fields['targets'].required = True
+
+    def save(self, *args, **kwargs):
+        rule = super().save(*args, **kwargs)
+        content_type = self.cleaned_data['target_type']
+        wanted = {obj.pk for obj in self.cleaned_data.get('targets') or ()}
+        current = rule.rule_targets.all()
+        # Targets of another type, or no longer picked, go; new ones come.
+        current.exclude(target_type=content_type, target_id__in=wanted).delete()
+        have = set(current.values_list('target_id', flat=True))
+        for pk in sorted(wanted - have):
+            RuleTarget.objects.create(rule=rule, target_type=content_type, target_id=pk)
+        return rule
+
+
+class RelationshipRuleBulkEditForm(PrimaryModelBulkEditForm):
+    enabled = forms.NullBooleanField(label=_('Enabled'), required=False, widget=BulkEditNullBooleanSelect())
+    type = DynamicModelChoiceField(label=_('Relationship type'), queryset=RelationshipType.objects.all(),
+                                   required=False)
+    status = forms.ChoiceField(label=_('Status'), choices=add_blank_choice(StatusChoices), required=False)
+    criticality = forms.ChoiceField(
+        label=_('Criticality'), choices=add_blank_choice(CriticalityChoices), required=False,
+    )
+    impact = forms.ChoiceField(label=_('Impact'), choices=add_blank_choice(ImpactChoices), required=False)
+    description = forms.CharField(label=_('Description'), max_length=200, required=False)
+
+    model = RelationshipRule
+    fieldsets = (FieldSet('enabled', 'type', 'status', 'criticality', 'impact', 'description'),)
+    nullable_fields = ('description',)
+
+
+class RelationshipRuleFilterForm(PrimaryModelFilterSetForm):
+    model = RelationshipRule
+    fieldsets = (
+        FieldSet('q', 'filter_id', 'tag'),
+        FieldSet('enabled', 'source_type', 'direction', 'type_id', 'status', name=_('Rule')),
+    )
+    enabled = forms.NullBooleanField(
+        label=_('Enabled'), required=False, widget=forms.Select(choices=BOOLEAN_WITH_BLANK_CHOICES),
+    )
+    source_type = forms.ChoiceField(label=_('Object type'), required=False)
+    direction = forms.MultipleChoiceField(label=_('Direction'), choices=RuleDirectionChoices, required=False)
+    type_id = DynamicModelMultipleChoiceField(
+        label=_('Relationship type'), queryset=RelationshipType.objects.all(), required=False,
+    )
+    status = forms.MultipleChoiceField(label=_('Status'), choices=StatusChoices, required=False)
+    tag = TagFilterField(model)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['source_type'].choices = [('', '---------')] + [
+            (f'{ct.app_label}.{ct.model}', _type_label(ct)) for ct in filterable_types()
+        ]

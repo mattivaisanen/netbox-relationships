@@ -4,7 +4,7 @@ from django.utils.translation import gettext_lazy as _
 from netbox.tables import OrganizationalModelTable, PrimaryModelTable, columns
 from tenancy.tables import TenancyColumnsMixin
 
-from .models import LogicalService, NetworkTier, Relationship, RelationshipType
+from .models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType
 
 
 class RelationshipTypeTable(OrganizationalModelTable):
@@ -87,3 +87,28 @@ class NetworkTierTable(OrganizationalModelTable):
         model = NetworkTier
         fields = ('pk', 'id', 'level', 'name', 'slug', 'roles', 'description', 'tags', 'created', 'last_updated')
         default_columns = ('pk', 'level', 'name', 'roles', 'description')
+
+
+class RelationshipRuleTable(PrimaryModelTable):
+    name = tables.Column(linkify=True)
+    enabled = columns.BooleanColumn()
+    source_type = columns.ContentTypeColumn(verbose_name=_('Object type'))
+    source_filter = tables.Column(verbose_name=_('Filter'))
+    direction = columns.ChoiceFieldColumn()
+    type = tables.Column(linkify=True, verbose_name=_('Relationship type'))
+    targets = tables.TemplateColumn(
+        template_code='{% for t in record.targets %}{% if t.get_absolute_url %}<a href="{{ t.get_absolute_url }}">'
+                      '{{ t }}</a>{% else %}{{ t }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}',
+        orderable=False, verbose_name=_('Targets'),
+    )
+    status = columns.ChoiceFieldColumn()
+    criticality = columns.ChoiceFieldColumn()
+    tags = columns.TagColumn(url_name='plugins:netbox_relationships:relationshiprule_list')
+
+    class Meta(PrimaryModelTable.Meta):
+        model = RelationshipRule
+        fields = (
+            'pk', 'id', 'name', 'enabled', 'source_type', 'source_filter', 'direction', 'type', 'targets', 'label',
+            'status', 'criticality', 'description', 'tags', 'created', 'last_updated',
+        )
+        default_columns = ('pk', 'name', 'enabled', 'source_type', 'source_filter', 'type', 'targets', 'status')

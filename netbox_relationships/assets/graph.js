@@ -207,11 +207,37 @@
       if (data.parentOf[n.id]) { extra.parent = data.parentOf[n.id]; extra.display = n.label; }
       return {data: Object.assign({}, n, extra)};
     });
+    edges = combine(edges, data.parentOf);
     edges = edges.map(function (e) {
       var label = e.label + (e.link_count > 1 ? ' \u00d7' + e.link_count : '') + (e.note && e.origin === 'manual' ? ': ' + e.note : '');
       return {data: Object.assign({}, e, {color: '#' + (e.color || '9e9e9e'), label: label, group: e.group || ''})};
     });
     return nodes.concat(edges);
+  }
+
+  /*
+   * Several links between the same two things drawn as one line with a
+   * count: parallel cables between two devices, and every cable between two
+   * stacks (a link to a stack member is drawn to the stack's box).
+   */
+  function combine(edges, parentOf) {
+    var lift = function (id) { return parentOf[id] || id; };
+    var merged = {};
+    var out = [];
+    edges.forEach(function (e) {
+      if (e.origin === 'manual') { out.push(e); return; }
+      var source = lift(e.source), target = lift(e.target);
+      if (source === target) { return; }  // inside one stack
+      var k = [source, target, e.label, e.kind, e.status, e.pending].join('|');
+      if (merged[k]) {
+        merged[k].link_count += e.link_count || 1;
+        return;
+      }
+      merged[k] = Object.assign({}, e, {source: source, target: target, link_count: e.link_count || 1});
+      if (source !== e.source || target !== e.target) { merged[k].note = ''; }
+      out.push(merged[k]);
+    });
+    return out;
   }
 
   function download(name, type, content) {

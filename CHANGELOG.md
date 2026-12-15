@@ -9,6 +9,8 @@ New:
   live Result preview. The filter stays as an optional extra condition.
 - A card with many links on the Relationships tab lists them by kind with
   a count. The object page card shows counts only.
+- The dependency graph draws parallel links between the same two devices,
+  and all links between two stacks, as one line with a count.
 
 Changed:
 

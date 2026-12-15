@@ -90,6 +90,27 @@ def pending_ids(relationship_ids):
     return set(pending.filter(object_id__in=relationship_ids).values_list('object_id', flat=True))
 
 
+def _device_prefix():
+    from dcim.models import Device
+    return f'{ContentType.objects.get_for_model(Device).pk}:'
+
+
+def shared_copy(row):
+    """
+    True for a stack member's copy of another member's uplink (derived.py,
+    NetworkProvider._shared_uplinks): its first hop is the other member, a
+    device, where a real cable path starts at an interface. Copies count in
+    impact analysis but are not drawn or listed: they are not cables.
+    """
+    hops = row['hops'] if isinstance(row, dict) else row.hops
+    return bool(hops) and hops[0].startswith(_device_prefix())
+
+
+def not_shared_copies():
+    """Q leaving out shared uplink copies (see shared_copy())."""
+    return ~Q(hops__0__startswith=_device_prefix()) | Q(hops__len=0) | Q(hops__isnull=True)
+
+
 def _frontier_q(frontier, side):
     """Q matching edges whose `side` ('source' or 'target') is in the frontier."""
     by_type = defaultdict(list)
@@ -320,7 +341,7 @@ def build(user, roots, direction=BOTH, depth=None, filters=None):
         out_nodes.append(node)
     shown = {node['id'] for node in out_nodes}
     pending = pending_ids(row['relationship_id'] for row in edges.values())
-    out_edges = [edge_dict(row, pending) for row in edges.values()]
+    out_edges = [edge_dict(row, pending) for row in edges.values() if not shared_copy(row)]
     out_edges = [edge for edge in out_edges if edge['source'] in shown and edge['target'] in shown]
     return {
         'nodes': sorted(out_nodes, key=lambda n: (n['hops'], n['label'])),

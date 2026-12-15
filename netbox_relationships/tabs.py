@@ -17,7 +17,7 @@ from utilities.views import ViewTab, get_default_template, register_model_view
 from . import jobs, paths, settings
 from .choices import CriticalityChoices, ImpactChoices, StatusChoices
 from .constants import MANUAL, TAB_MODELS
-from .graph import EDGE_FIELDS, key, neighbours, parse_key, resolve
+from .graph import EDGE_FIELDS, key, neighbours, not_shared_copies, parse_key, resolve, shared_copy
 from .models import EdgeIndex
 
 logger = logging.getLogger('netbox_relationships.tabs')
@@ -31,7 +31,7 @@ def edge_count(obj):
     return EdgeIndex.objects.filter(
         Q(source_type=ct, source_id=obj.pk) | Q(target_type=ct, target_id=obj.pk)
         | Q(hops__contains=[key(ct.pk, obj.pk)]),
-    ).count()
+    ).filter(not_shared_copies()).count()
 
 
 def choice(choices, value):
@@ -106,7 +106,8 @@ def rows_for(user, obj):
     found = neighbours(obj)
     ct = ContentType.objects.get_for_model(obj)
     me = (ct.pk, obj.pk)
-    through = list(EdgeIndex.objects.filter(hops__contains=[key(*me)]).values(*EDGE_FIELDS))
+    through = list(EdgeIndex.objects.filter(hops__contains=[key(*me)]).filter(not_shared_copies())
+                   .values(*EDGE_FIELDS))
     others = {other for _row, other in found['needs'] + found['needed_by']}
     others |= {(r['source_type_id'], r['source_id']) for r in through}
     others |= {(r['target_type_id'], r['target_id']) for r in through}
@@ -117,7 +118,7 @@ def rows_for(user, obj):
     folded = {}
     seen = set()
     for row, other in found['needs'] + found['needed_by']:
-        if row['pk'] in seen:
+        if row['pk'] in seen or shared_copy(row):
             continue
         seen.add(row['pk'])
         outgoing = (row['source_type_id'], row['source_id']) == me

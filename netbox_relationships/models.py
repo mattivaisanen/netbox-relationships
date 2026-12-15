@@ -279,8 +279,8 @@ class RelationshipRule(PrimaryModel):
     )
     source_filter = models.CharField(
         verbose_name=_('filter'), max_length=1000, blank=True,
-        help_text=_('Filters as in the address of the list view, such as "role=printer&site=hq". '
-                    'Empty: every object of the type.'),
+        help_text=_('Filters as in the address of the list view, such as "role=access-switch&status=active". '
+                    'One more condition on top of the scope rows.'),
     )
     direction = models.CharField(
         verbose_name=_('direction'), max_length=10, choices=RuleDirectionChoices,
@@ -363,6 +363,33 @@ class RuleTarget(models.Model):
 
     def __str__(self):
         return f'{self.rule}: {self.target}'
+
+
+class RuleScope(models.Model):
+    """
+    One row of a rule's scope: an object that picks (or, with `exclude`,
+    leaves out) the rule's objects. A site picks the devices at that site,
+    a device of the rule's own type picks just that device. See scope.py.
+    Edited with the rule; not change-logged on its own.
+    """
+    rule = models.ForeignKey(to=RelationshipRule, on_delete=models.CASCADE, related_name='scope_rows')
+    object_type = models.ForeignKey(to='contenttypes.ContentType', on_delete=models.CASCADE, related_name='+')
+    object_id = models.PositiveBigIntegerField()
+    object = GenericForeignKey(ct_field='object_type', fk_field='object_id')
+    exclude = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ('rule', 'exclude', 'object_type', 'object_id')
+        verbose_name = _('rule scope')
+        verbose_name_plural = _('rule scopes')
+        constraints = (
+            models.UniqueConstraint(fields=('rule', 'object_type', 'object_id'),
+                                    name='netbox_relationships_rulescope_unique'),
+        )
+        indexes = (models.Index(fields=('object_type', 'object_id')),)
+
+    def __str__(self):
+        return f'{self.rule}: {"not " if self.exclude else ""}{self.object}'
 
 
 class EdgeIndex(models.Model):

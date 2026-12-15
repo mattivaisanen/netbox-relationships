@@ -206,15 +206,22 @@ class CablingImpactTests(NetworkTestCase):
 
 class ChassisAndBayTests(NetworkTestCase):
 
-    def test_a_virtual_chassis_is_one_node(self):
+    def test_stack_members_keep_their_own_links(self):
         pair = VirtualChassis.objects.create(name='core-pair')
         second = self.device('core-2', 'core')
         Device.objects.filter(pk=self.core.pk).update(virtual_chassis=pair, vc_position=1)
         Device.objects.filter(pk=second.pk).update(virtual_chassis=pair, vc_position=2)
+        # The second member has its own uplink to the router.
+        self.cable([self.port(second, 'up')], [self.port(self.router, 'down2')])
         self.mark_gateway()
-        rows = EdgeIndex.objects.filter(
-            origin='cables', source_type=ContentType.objects.get_for_model(Device), source_id=self.access.pk)
-        self.assertEqual({(row.target_type.model, row.target_id) for row in rows}, {('virtualchassis', pair.pk)})
+        device = ContentType.objects.get_for_model(Device)
+        rows = EdgeIndex.objects.filter(origin='cables', source_type=device, source_id=self.access.pk)
+        # The access switch hangs on the member it is cabled to, not on the chassis.
+        self.assertEqual({(row.target_type.model, row.target_id) for row in rows}, {('device', self.core.pk)})
+        # Each member can get out through the other's uplink: losing one member leaves the other at risk.
+        result = analyse(None, [node(second)])
+        states = {entry['id']: entry['state'] for entry in result['affected']}
+        self.assertEqual(states.get(f'{device.pk}:{self.core.pk}'), 'at_risk')
 
     def test_a_device_in_a_bay_runs_on_its_parent(self):
         self.box.subdevice_role = 'parent'

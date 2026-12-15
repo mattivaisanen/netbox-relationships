@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netbox-relationships"
-version = "0.3.0"
+version = "0.3.1"
 description = "Typed relationships between any NetBox objects, links NetBox already knows, a dependency graph, impact analysis and a layered service map."
 requires-python = ">=3.10"
 license = "Apache-2.0"

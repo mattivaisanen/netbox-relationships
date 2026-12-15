@@ -1,0 +1,6 @@
+{% extends 'generic/object_edit.html' %}
+{# The rule form: NetBox's edit page, with the scope section drawn as rows. #}
+
+{% block form %}
+  {% include 'netbox_relationships/inc/rule_form.html' %}
+{% endblock form %}

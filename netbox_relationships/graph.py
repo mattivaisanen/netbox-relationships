@@ -234,15 +234,13 @@ def resolve(user, node_ids):
 
 
 def _is_component(model):
-    """Device components (ports, interfaces, bays): labelled together with their device."""
-    try:
-        field = model._meta.get_field('device')
-    except Exception:
-        return False
-    # Only a real foreign key: a reverse relation or generic relation named
-    # "device" (some plugins have them) can't be used in select_related().
-    return getattr(field, 'many_to_one', False) and getattr(field, 'concrete', False) and \
-        field.related_model is not None and field.related_model._meta.label_lower == 'dcim.device'
+    """
+    Device components (interfaces, ports, bays): labelled together with their
+    device, since "R1" alone says little. Only NetBox's own component models:
+    a VM also has a "device" (its pinned host), and must keep its own name.
+    """
+    from dcim.models.device_components import ComponentModel
+    return issubclass(model, ComponentModel)
 
 
 def edge_dict(row, pending=()):

@@ -1,0 +1,72 @@
+{% load i18n %}
+{% comment %}
+The rule form's scope: rows of "include or exclude, kind, objects" with an
+Add button, then the Result card. Rows are added, redrawn and removed in
+place; the Result reloads whenever a field changes or a row goes.
+{% endcomment %}
+<div class="field-group mb-5" id="scope_fields">
+  <input type="hidden" name="scope_shown" value="1">
+  <div class="row">
+    <h2 class="col-9 offset-3">{% trans "Scope" %}</h2>
+  </div>
+  <div class="row">
+    <div class="col-sm-9 offset-sm-3">
+      {% if form.source_model %}
+        <div class="card mb-3">
+          <div id="nbrel_scope_rows">
+            {% for row in form.scope_rows %}
+              {% include 'netbox_relationships/inc/rule_scope_row.html' with exclude=row.exclude label=row.label picker=row.picker kind_groups=row.kind_groups %}
+            {% endfor %}
+          </div>
+          <div class="card-footer d-flex align-items-center gap-3">
+            <button type="button" class="btn btn-primary flex-shrink-0"
+                    hx-get="{% url 'plugins:netbox_relationships:rule_scope_row' %}" hx-include="#id_source_type"
+                    hx-target="#nbrel_scope_rows" hx-swap="beforeend">
+              <i class="mdi mdi-plus-thick"></i> {% trans "Add" %}
+            </button>
+            <span class="form-text m-0">{% trans "Several objects in one row: any of them. Different kinds: all of them. Exclude rows always win. No rows: every object of the type." %}</span>
+          </div>
+        </div>
+        <div id="nbrel_scope_result"
+             hx-get="{% url 'plugins:netbox_relationships:rule_scope_preview' %}"
+             hx-trigger="load, change from:#form_fields delay:300ms, nbrelScope from:body delay:100ms"
+             hx-include="#form_fields" hx-swap="innerHTML">
+          <div class="card"><div class="card-body text-secondary">{% trans "Working it out..." %}</div></div>
+        </div>
+      {% else %}
+        <div class="form-text">{% trans "Choose an object type first." %}</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+<style>
+.nbrel-scope-row {
+  display: grid; grid-template-columns: 8rem 14rem minmax(0, 1fr) 2.5rem;
+  gap: .5rem; align-items: start; padding: .75rem;
+}
+.nbrel-scope-row + .nbrel-scope-row { border-top: 1px solid var(--tblr-border-color); }
+.nbrel-scope-row > .btn { height: 2.5rem; padding: 0; }
+@media (max-width: 1200px) {
+  .nbrel-scope-row { grid-template-columns: 8rem minmax(0, 1fr) 2.5rem; }
+  .nbrel-scope-picker { grid-column: 1 / -1; grid-row: 2; }
+}
+</style>
+<script>
+  // Remove a row on its bin button; refresh the Result after a row is removed, added or redrawn.
+  if (!window.nbrelScopeRows) {
+    window.nbrelScopeRows = true;
+    const refresh = function () { document.body.dispatchEvent(new CustomEvent('nbrelScope')); };
+    document.addEventListener('click', function (event) {
+      const button = event.target.closest('[data-nbrel-remove-row]');
+      if (button) {
+        button.closest('.nbrel-scope-row').remove();
+        refresh();
+      }
+    });
+    document.addEventListener('htmx:afterSettle', function (event) {
+      if (event.target.closest && event.target.closest('#nbrel_scope_rows')) {
+        refresh();
+      }
+    });
+  }
+</script>

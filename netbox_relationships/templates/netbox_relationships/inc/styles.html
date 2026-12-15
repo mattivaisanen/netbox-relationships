@@ -21,6 +21,8 @@
   .nbrel-links .nbrel-col-what { width: 25%; }
   .nbrel-links .nbrel-col-meta { width: 30%; text-align: end; }
   .nbrel-links td { overflow-wrap: break-word; }
+  .nbrel-group-row .mdi-chevron-down { display: inline-block; transition: transform .15s; }
+  .nbrel-group-row[aria-expanded="true"] .mdi-chevron-down { transform: rotate(180deg); }
   /* A link's hops (cables, ports, panels) as a compact trace under the row. */
   .nbrel-hops { font-size: .75rem; color: var(--tblr-secondary); }
   .nbrel-hops a { color: inherit; text-decoration: underline dotted; }

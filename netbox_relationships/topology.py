@@ -5,9 +5,11 @@ NetBox stores a traced cable path (CablePath) for every interface: every
 hop from the interface to the far end, through patch panels (front and
 rear ports), circuits and wireless links. This module reads those paths:
 
-- A node is a device, or its virtual chassis when it is a member of one
-  (a stack or a switch pair acts as one switch). A circuit is a node too
-  when only one of its ends is cabled.
+- A node is a device (each member of a stack or switch pair is its own
+  node, so losing one member shows what hangs on that member), or a
+  circuit when only one of its ends is cabled. For direction, the members
+  of a virtual chassis count as one switch: they share one distance from
+  the gateway and one tier, and cables between members make no link.
 - Each path between two enabled interfaces gives one link, with its hops:
   every cable, front and rear port, patch panel, circuit and wireless link
   on the path, and the interfaces at both ends. Several cables between the
@@ -129,23 +131,34 @@ class Network:
         self.tier_of_role = tiers()
         self.endpoints = bool(self.tier_of_role) and settings.get('tier_endpoints') is not False
         self.links = []
-        self.roles = {}
-        self.distance = {}
+        self.roles = {}       # group -> role slug
+        self.distance = {}    # group -> cable hops from the nearest gateway
+        self.group_of = {}    # device node -> its virtual chassis node, for members
 
     # -- reading NetBox ------------------------------------------------------
 
+    def group(self, node):
+        """The node that stands for `node` in direction: its virtual chassis, or itself."""
+        return self.group_of.get(node, node)
+
     def _nodes_of_devices(self, device_ids):
-        """{device pk: node} and fills self.roles (a chassis takes its highest-tier member's role)."""
+        """
+        {device pk: node}; fills self.group_of for chassis members and
+        self.roles per group (a chassis takes its highest-tier member's role).
+        """
         Device = _model(DEVICE)
         found = {}
         for pk, vc_id, role in Device.objects.filter(pk__in=device_ids).values_list(
                 'pk', 'virtual_chassis_id', 'role__slug'):
-            node = (CHASSIS, vc_id) if vc_id else (DEVICE, pk)
+            node = (DEVICE, pk)
             found[pk] = node
-            current = self.roles.get(node)
+            if vc_id:
+                self.group_of[node] = (CHASSIS, vc_id)
+            group = self.group(node)
+            current = self.roles.get(group)
             if current is None or (self._tier_of(role) is not None and (
                     self._tier_of(current) is None or self._tier_of(role) < self._tier_of(current))):
-                self.roles[node] = role
+                self.roles[group] = role
         return found
 
     def _paths(self, path_ids):
@@ -242,7 +255,7 @@ class Network:
                     far, far_name, is_mgmt = (CIRCUIT, circuit_of[far_pk]), '', mgmt
                 else:
                     continue
-                if far == near or (is_mgmt and not manage):
+                if self.group(far) == self.group(near) or (is_mgmt and not manage):
                     continue  # a cable inside one stack, or management links switched off
                 near_node, near_name, near_pk = near, name, pk
                 if ct_id == interface_ct and far_mgmt and not mgmt:
@@ -289,7 +302,7 @@ class Network:
                 if ct_id != server_ct or far_pk not in server_info:
                     continue
                 far_device, far_name = server_info[far_pk]
-                if node_of[far_device] == node_of[device_id]:
+                if self.group(node_of[far_device]) == self.group(node_of[device_id]):
                     continue
                 self.links.append(Link(
                     near=node_of[device_id], far=node_of[far_device], near_name=name, far_name=far_name,
@@ -305,17 +318,19 @@ class Network:
         planned cables get a distance too, counted after the active ones,
         so a planned link still shows which way it will point.
         """
+        # Measured between groups: a stack is one switch here.
         active, everything = defaultdict(set), defaultdict(set)
         circuit_nodes = set()
         for link in self.links:
             if link.management:
                 continue
+            near, far = self.group(link.near), self.group(link.far)
             if link.far[0] == CIRCUIT:
-                circuit_nodes.add(link.near)
+                circuit_nodes.add(near)
                 continue
             for graph in ((everything, active) if not link.planned else (everything,)):
-                graph[link.near].add(link.far)
-                graph[link.far].add(link.near)
+                graph[near].add(far)
+                graph[far].add(near)
         anchors = gateways.anchor_nodes() & (set(everything) | circuit_nodes)
         distance = {}
         # Each connected part of the network starts from its gateways, or else from its circuits.
@@ -342,7 +357,7 @@ class Network:
     def _explicit_tier(self, node):
         if node[0] == CIRCUIT:
             return CIRCUIT_TIER if self.tier_of_role else None
-        return self.tier_of_role.get(self.roles.get(node))
+        return self.tier_of_role.get(self.roles.get(self.group(node)))
 
     def direction(self, link):
         """
@@ -361,11 +376,12 @@ class Network:
         if mine is not None and theirs is not None:
             return 'peer' if mine == theirs else ('needs' if mine > theirs else 'needed')
         # Distance from a gateway.
-        mine, theirs = self.distance.get(link.near), self.distance.get(link.far)
+        mine, theirs = self.distance.get(self.group(link.near)), self.distance.get(self.group(link.far))
         if mine is not None and theirs is not None:
             return 'peer' if mine == theirs else ('needs' if mine > theirs else 'needed')
         # Tiers with endpoints below the last tier.
-        mine, theirs = self._tier_of(self.roles.get(link.near)), self._tier_of(self.roles.get(link.far))
+        mine, theirs = (self._tier_of(self.roles.get(self.group(link.near))),
+                        self._tier_of(self.roles.get(self.group(link.far))))
         if mine is not None and theirs is not None:
             return 'peer' if mine == theirs else ('needs' if mine > theirs else 'needed')
         return 'connects'

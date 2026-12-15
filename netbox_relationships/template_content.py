@@ -49,10 +49,6 @@ class ObjectRelationships(PluginTemplateExtension):
             return ''
         request = self.context['request']
         rows = _memo(request, ('rows', obj._meta.label_lower, obj.pk), lambda: rows_for(request.user, obj))
-        ranked = sorted(
-            (row for row in rows['needs'] + rows['needed_by'] if not row['other']['hidden']),
-            key=lambda row: (not row['manual'], _CRITICALITY_RANK.get(row['criticality_value'], 9)),
-        )
         ct = ContentType.objects.get_for_model(obj)
         has_tabs = type(obj) in tab_models()
         object_key = f'{ct.pk}:{obj.pk}'
@@ -64,7 +60,6 @@ class ObjectRelationships(PluginTemplateExtension):
             'other_count': len(rows['other']),
             'through_count': len(rows['through']),
             'derived_count': sum(1 for row in all_rows if not row['manual']),
-            'top': ranked[:5],
             'add_needs_url': f'{add_many}?object={object_key}&direction=needs&return_url={request.path}',
             'add_needed_by_url': f'{add_many}?object={object_key}&direction=needed_by&return_url={request.path}',
             'tab_url': _tab_url(obj, 'relationships') if has_tabs else None,

@@ -35,11 +35,5 @@
         <td>{% if tab_url %}<a href="{{ tab_url }}">{{ through_count }}</a>{% else %}{{ through_count }}{% endif %}</td>
       </tr>
     {% endif %}
-    {% for row in top %}
-      <tr>
-        <th scope="row" class="fw-normal text-secondary">{{ row.label }}</th>
-        <td>{% if row.other.url %}<a href="{{ row.other.url }}">{{ row.other.label }}</a>{% else %}{{ row.other.label }}{% endif %}{% if row.link_count > 1 %} <span class="text-secondary small">&times;{{ row.link_count }}</span>{% endif %}</td>
-      </tr>
-    {% endfor %}
   </table>
 </div>

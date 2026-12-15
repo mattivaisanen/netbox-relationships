@@ -18,7 +18,15 @@ from ..choices import (
     StatusChoices,
 )
 from ..forms import linkable_types
-from ..models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType, RuleTarget
+from ..models import (
+    LogicalService,
+    NetworkTier,
+    Relationship,
+    RelationshipRule,
+    RelationshipType,
+    RuleScope,
+    RuleTarget,
+)
 
 
 class RelationshipTypeSerializer(NetBoxModelSerializer):
@@ -118,6 +126,29 @@ class RuleTargetField(serializers.Field):
         return {'targets': found}
 
 
+class RuleScopeField(serializers.Field):
+    """
+    A rule's scope rows: [{"object_type": "dcim.site", "object_id": 3, "exclude": false}, ...].
+    See scope.py for how they combine.
+    """
+
+    def to_representation(self, rule):
+        return [
+            {'object_type': f'{row.object_type.app_label}.{row.object_type.model}', 'object_id': row.object_id,
+             'exclude': row.exclude}
+            for row in rule.scope_rows.select_related('object_type')
+        ]
+
+    def to_internal_value(self, data):
+        if not isinstance(data, list):
+            raise serializers.ValidationError('A list of {"object_type", "object_id", "exclude"} objects.')
+        found = []
+        for item in data:
+            (content_type, object_id), = RuleTargetField().to_internal_value([item])['targets']
+            found.append((content_type, object_id, bool(item.get('exclude', False))))
+        return {'scope': found}
+
+
 class RelationshipRuleSerializer(NetBoxModelSerializer):
     source_type = ContentTypeField(queryset=linkable_types())
     direction = ChoiceField(choices=RuleDirectionChoices, required=False)
@@ -126,13 +157,14 @@ class RelationshipRuleSerializer(NetBoxModelSerializer):
     criticality = ChoiceField(choices=CriticalityChoices, required=False)
     impact = ChoiceField(choices=ImpactChoices, required=False, allow_blank=True)
     targets = RuleTargetField(source='*', required=False)
+    scope = RuleScopeField(source='*', required=False)
 
     class Meta:
         model = RelationshipRule
         fields = (
-            'id', 'url', 'display_url', 'display', 'name', 'enabled', 'source_type', 'source_filter', 'direction',
-            'type', 'targets', 'status', 'criticality', 'impact', 'label', 'group', 'group_min', 'description',
-            'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
+            'id', 'url', 'display_url', 'display', 'name', 'enabled', 'source_type', 'scope', 'source_filter',
+            'direction', 'type', 'targets', 'status', 'criticality', 'impact', 'label', 'group', 'group_min',
+            'description', 'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'enabled', 'description')
 
@@ -143,14 +175,27 @@ class RelationshipRuleSerializer(NetBoxModelSerializer):
         for content_type, object_id in targets:
             RuleTarget.objects.get_or_create(rule=rule, target_type=content_type, target_id=object_id)
 
+    def _save_scope(self, rule, scope):
+        if scope is None:
+            return
+        rule.scope_rows.all().delete()
+        for content_type, object_id, exclude in scope:
+            RuleScope.objects.update_or_create(
+                rule=rule, object_type=content_type, object_id=object_id, defaults={'exclude': exclude},
+            )
+
     def create(self, validated_data):
         targets = validated_data.pop('targets', None)
+        scope = validated_data.pop('scope', None)
         rule = super().create(validated_data)
         self._save_targets(rule, targets)
+        self._save_scope(rule, scope)
         return rule
 
     def update(self, instance, validated_data):
         targets = validated_data.pop('targets', None)
+        scope = validated_data.pop('scope', None)
         rule = super().update(instance, validated_data)
         self._save_targets(rule, targets)
+        self._save_scope(rule, scope)
         return rule

@@ -11,7 +11,7 @@ tokens and permissions.
 | `relationships/` | Relationships |
 | `logical-services/` | Logical services |
 | `network-tiers/` | Network tiers (`name`, `slug`, `level`, `roles` as device role IDs) |
-| `rules/` | Rules (`source_type`, `source_filter`, `direction`, `type`, `target_type`, `targets` as IDs, plus impact, group and status fields) |
+| `rules/` | Rules (`source_type`, `scope`, `source_filter`, `direction`, `type`, `targets`, plus impact, group and status fields) |
 
 These support the usual list, get, create, update, delete, bulk operations
 and filters. Relationships filter by `type` (slug), `type_id`, `status`,
@@ -32,6 +32,16 @@ POST /api/plugins/relationships/relationships/
   "target_type": "dcim.device", "target_id": 7,
   "criticality": "high", "impact": "soft", "label": "Nightly export"
 }
+```
+
+A rule's `scope` and `targets` are lists of objects:
+
+```json
+"scope": [
+  {"object_type": "dcim.site", "object_id": 3, "exclude": false},
+  {"object_type": "extras.tag", "object_id": 8, "exclude": true}
+],
+"targets": [{"object_type": "virtualization.virtualmachine", "object_id": 41}]
 ```
 
 ## Object references

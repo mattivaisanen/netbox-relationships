@@ -23,7 +23,8 @@ How the plugin is put together, and why.
 | `derived.py` | Providers that read links from NetBox data (VM → cluster, cables, power, ...). Each one lists the models it watches. |
 | `gateways.py` | Finds gateway addresses (tag, FHRP/VIP role, optional position) and the devices holding them. |
 | `topology.py` | One link per cable path with its hops (cables, ports, panels, circuits); direction from tags, circuits, tiers or distance to a gateway. |
-| `rules.py` | Rule matching through NetBox filtersets; writes and refreshes rule links. |
+| `scope.py` | A rule's scope rows: criteria kinds for devices and VMs, how rows combine. |
+| `rules.py` | Rule matching (scope rows plus NetBox filtersets); writes and refreshes rule links. |
 | `gaps.py` | The Gaps report: incomplete paths, prefixes without a gateway, undirected devices. |
 | `public.py` | Stable read-only functions for other plugins. |
 | `paths.py` | "Path to the top" on the Relationships tab: chains, single points of failure, redundant objects. |
@@ -85,7 +86,7 @@ placeholders with no name.
 every node on the path (cables, front/rear ports, their patch panels,
 circuits), stored in `EdgeIndex.hops` (array, GIN index) so impact can find
 links through a failed cable or panel with one `hops && [...]` query.
-Virtual chassis members count as their chassis.
+Each stack member is its own node; `Network.group()` maps members to their chassis for distance and tiers, and `NetworkProvider` copies each member's uplinks to the other members (with that member as the first hop).
 
 `Network.measure()` runs a breadth-first search from the gateway devices
 (`gateways.anchor_nodes()`) over active links, then over planned ones.
@@ -100,6 +101,12 @@ writes only the difference. The refresh runs in `jobs.RefreshNetworkJob`
 inline when `refresh_in_background` is off.
 
 ## Rules
+
+`scope.Scope` turns a rule's `RuleScope` rows into a queryset: one
+subquery per criterion kind (OR inside, AND across), picked objects added,
+excludes removed last. A row whose object was deleted matches nothing.
+Rule saves and target/scope row changes queue one refresh per rule on
+commit (`signals.schedule_rule_refresh`).
 
 `rules.py` resolves a rule's filter through the source model's NetBox
 filterset (`registry['filtersets']`). Rows carry origin `rule` and the

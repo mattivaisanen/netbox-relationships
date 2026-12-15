@@ -7,6 +7,8 @@ from . import assets, views
 urlpatterns = [
     path('impact/', views.ImpactView.as_view(), name='impact'),
     path('gaps/', views.GapsView.as_view(), name='gaps'),
+    path('rules/scope-row/', views.RuleScopeRowView.as_view(), name='rule_scope_row'),
+    path('rules/scope-preview/', views.RuleScopePreviewView.as_view(), name='rule_scope_preview'),
     path('service-map/', views.ServiceMapView.as_view(), name='servicemap'),
     path('assets/<str:name>', assets.asset, name='asset'),
     path('links/', views.LinkListView.as_view(), name='link_list'),

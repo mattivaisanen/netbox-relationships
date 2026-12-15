@@ -43,8 +43,17 @@ WAITING = ('pending', 'scheduled')
 
 def refresh_waiting():
     """True while a network refresh is queued or running (pages show a notice)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
     from core.models import Job
-    return Job.objects.filter(name=RefreshNetworkJob.name, status__in=WAITING + ('running',)).exists()
+
+    # A refresh waiting for longer than this means no worker is running: say nothing rather than forever.
+    since = timezone.now() - timedelta(minutes=15)
+    return Job.objects.filter(
+        name=RefreshNetworkJob.name, status__in=WAITING + ('running',), created__gte=since,
+    ).exists()
 
 
 def queue_network_refresh(delay):

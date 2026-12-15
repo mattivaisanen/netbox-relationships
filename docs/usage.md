@@ -109,11 +109,12 @@ devices that got no direction.
 ## On object pages
 
 - **Relationships card** (right column): how many objects this one needs,
-  how many need it and how many other links it has, the most important of
-  them, and buttons to add links or open the graph.
+  how many need it and how many other links it has, and buttons to add
+  links or open the graph.
 - **Relationships tab**: three tables, *Needs*, *Needed by* and *Other
   links* (connections and notes with no impact), each mixing manual links
-  and links from NetBox with their origin. Below them, **Path to the top**:
+  and links from NetBox with their origin. A card with many links lists
+  them by kind with a count; click a line to see them. Below them, **Path to the top**:
   every chain of things the object stands on, its **single points of
   failure** (one of them failing takes it down) and what is **redundant**
   (one failing leaves it at risk).

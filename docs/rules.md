@@ -17,17 +17,40 @@ Typical uses:
 **Relationships → Rules → Add**:
 
 1. **Object type**: the kind of objects the rule picks.
-2. **Filter**: filter the NetBox list view of that type the way you want,
-   then paste its address (or the part after `?`). Empty means every
-   object of the type. The filter is checked when the rule is saved.
-3. **Direction**: matching objects *need* the targets, or are *needed by*
+2. **Scope**: rows of *include or exclude*, a kind, and objects. For
+   devices and VMs the kinds are where or what they are: site, region,
+   site group, location, rack, cluster, cluster group or type, role,
+   platform, device type, manufacturer, tenant, tenant group, tag, VLAN.
+   Any object type can also pick objects one by one.
+3. **Scope by filter** (optional): filter the NetBox list view of that type,
+   then paste its address (or the part after `?`). It is one more
+   condition on top of the rows.
+4. **Direction**: matching objects *need* the targets, or are *needed by*
    them.
-4. **Relationship type**, **target type** and **targets**.
-5. Optional: impact, label, a redundancy group (several targets that back
+5. **Relationship type**, **target type** and **targets**.
+6. Optional: impact, label, a redundancy group (several targets that back
    each other up) and how many of them are needed.
+
+The **Result** card under the scope shows what the rule picks while you
+edit it.
+
+## How scope rows combine
+
+- Several objects in one row: any of them (site A *or* site B).
+- Rows of different kinds: all of them (site A *and* role "web").
+- Objects picked one by one are always in, whatever the other rows say.
+- Exclude rows always win, also over objects picked one by one.
+- No rows and no filter: every object of the type.
+- A VM is at a site, region or location when it says so itself or when its
+  cluster is scoped there.
 
 The links a rule makes show with origin *Rule*. A manual relationship
 between the same two objects wins over a rule link.
 
 A disabled rule removes its links. Deleting a target removes it from the
-rule; a rule left with no targets makes no links.
+rule. Deleting an object used in the scope makes the rule pick less, never
+more: a site row whose site is gone matches nothing.
+
+A rule is checked again when one of its objects is saved. Changes to the
+scope objects themselves (a cluster moved to another site) are picked up
+by the nightly rebuild, or right away with **All links → Rebuild now**.

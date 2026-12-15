@@ -59,8 +59,13 @@ All uplinks of one device back each other up: losing one leaves the device
 through the same trunk or panel, the Relationships tab warns that the
 redundancy shares cabling.
 
-A virtual chassis (a stack, or two switches acting as one) counts as one
-device: the chassis has the uplinks, and runs on its members.
+In a virtual chassis (a stack, or two switches acting as one) every link
+stays on the member it is cabled to, so each member's page and impact show
+what hangs on that member. For direction the members count as one switch,
+and cables between members make no link. The members share their uplinks:
+a member whose own uplink is cut still gets out through another member,
+so losing one member leaves the others at risk, not down. Something
+cabled to two members is at risk when one fails and down when both do.
 
 ## Skipped and optional
 

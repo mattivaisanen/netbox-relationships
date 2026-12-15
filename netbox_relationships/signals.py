@@ -30,7 +30,16 @@ from django.db.models.signals import m2m_changed, post_delete, post_migrate, pos
 
 from . import edges, jobs, rules, settings
 from .derived import PROVIDERS
-from .models import EdgeIndex, LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType, RuleTarget
+from .models import (
+    EdgeIndex,
+    LogicalService,
+    NetworkTier,
+    Relationship,
+    RelationshipRule,
+    RelationshipType,
+    RuleScope,
+    RuleTarget,
+)
 
 logger = logging.getLogger('netbox_relationships.signals')
 
@@ -103,18 +112,44 @@ def schedule_network_refresh():
     transaction.on_commit(_run_network_refresh)
 
 
+#: Rules to work out again when the current transaction commits. A rule
+#: saved with its targets and scope rows is refreshed once, not per row.
+_pending_rules = set()
+
+
+def _run_rule_refreshes():
+    pks = set(_pending_rules)
+    _pending_rules.clear()
+    for rule in RelationshipRule.objects.filter(pk__in=pks).select_related('type', 'source_type'):
+        try:
+            rules.refresh_rule(rule)
+        except Exception:
+            logger.exception('Could not refresh the links of rule %s', rule)
+
+
+def schedule_rule_refresh(rule_pk):
+    """Work out one rule's links again once the current transaction commits."""
+    connection = transaction.get_connection()
+    queued = any(func is _run_rule_refreshes for _sids, func, *_rest in connection.run_on_commit)
+    if not queued:
+        # Nothing queued in this transaction: what is left over is from one rolled back.
+        _pending_rules.clear()
+    if not queued or not _pending_rules:
+        transaction.on_commit(_run_rule_refreshes)
+    _pending_rules.add(rule_pk)
+
+
 def _rule_saved(sender, instance, **kwargs):
-    rules.refresh_rule(instance)
+    schedule_rule_refresh(instance.pk)
 
 
 def _rule_deleted(sender, instance, **kwargs):
     rules.drop_rule(instance)
 
 
-def _rule_target_changed(sender, instance, **kwargs):
-    rule = RelationshipRule.objects.filter(pk=instance.rule_id).select_related('type', 'source_type').first()
-    if rule is not None:
-        rules.refresh_rule(rule)
+def _rule_part_changed(sender, instance, **kwargs):
+    """A target or scope row of a rule was added, changed or removed."""
+    schedule_rule_refresh(instance.rule_id)
 
 
 def _object_saved(sender, instance, raw=False, **kwargs):
@@ -158,6 +193,9 @@ def _object_deleting(sender, instance, origin=None, **kwargs):
     ct = ContentType.objects.get_for_model(instance)
     # A rule that pointed at it loses that target (its links go with the edges below).
     RuleTarget.objects.filter(target_type=ct, target_id=instance.pk).delete()
+    # A rule scoped by it keeps the row (so it shrinks, never widens) and is worked out again.
+    for rule_pk in RuleScope.objects.filter(object_type=ct, object_id=instance.pk).values_list('rule_id', flat=True):
+        schedule_rule_refresh(rule_pk)
     touching = Q(source_type=ct, source_id=instance.pk) | Q(target_type=ct, target_id=instance.pk)
     if not EdgeIndex.objects.filter(touching | Q(owner_type=ct, owner_id=instance.pk)).exists():
         return
@@ -219,8 +257,10 @@ def connect():
     m2m_changed.connect(_tiers_changed, sender=NetworkTier.roles.through, dispatch_uid=_uid('tier_roles'))
     post_save.connect(_rule_saved, sender=RelationshipRule, dispatch_uid=_uid('rule_saved'))
     post_delete.connect(_rule_deleted, sender=RelationshipRule, dispatch_uid=_uid('rule_deleted'))
-    post_save.connect(_rule_target_changed, sender=RuleTarget, dispatch_uid=_uid('rule_target_saved'))
-    post_delete.connect(_rule_target_changed, sender=RuleTarget, dispatch_uid=_uid('rule_target_deleted'))
+    for model in (RuleTarget, RuleScope):
+        name = model._meta.model_name
+        post_save.connect(_rule_part_changed, sender=model, dispatch_uid=_uid(f'{name}_saved'))
+        post_delete.connect(_rule_part_changed, sender=model, dispatch_uid=_uid(f'{name}_deleted'))
     # Every model: an object saved may start or stop matching a rule.
     post_save.connect(_object_saved, dispatch_uid=_uid('object_saved_rules'))
     from extras.models import TaggedItem

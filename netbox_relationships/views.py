@@ -1,6 +1,6 @@
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Q
@@ -251,7 +251,8 @@ class RelationshipRuleView(generic.ObjectView):
             matching = matching.restrict(request.user, 'view')
         count = matching.count() if model is not None else 0
         list_url = None
-        if model is not None:
+        if model is not None and not instance.scope_rows.exists():
+            # Only a filter: the list view shows exactly what the rule picks.
             try:
                 from django.urls import reverse
 
@@ -261,7 +262,15 @@ class RelationshipRuleView(generic.ObjectView):
                 list_url = f'{list_url}?{query}' if query else list_url
             except Exception:
                 list_url = None
+        # Scope rows by kind, in the order they were added: [(kind name, [objects or None])].
+        include, exclude = {}, {}
+        for row in instance.scope_rows.select_related('object_type').order_by('pk'):
+            row_model = row.object_type.model_class()
+            kind = str(row_model._meta.verbose_name).capitalize() if row_model else row.object_type.model
+            (exclude if row.exclude else include).setdefault(kind, []).append(row.object)
         return {
+            'scope_include': list(include.items()),
+            'scope_exclude': list(exclude.items()),
             'match_count': count,
             'matches': list(matching[:20]) if model is not None else [],
             'list_url': list_url,
@@ -276,6 +285,9 @@ class RelationshipRuleView(generic.ObjectView):
 @register_model_view(RelationshipRule, 'edit')
 class RelationshipRuleEditView(generic.ObjectEditView):
     queryset = RelationshipRule.objects.all()
+    template_name = 'netbox_relationships/relationshiprule_edit.html'
+    # Redrawn when an object type changes; draws the scope rows too.
+    htmx_template_name = 'netbox_relationships/inc/rule_form.html'
     form = forms.RelationshipRuleForm
 
 
@@ -624,3 +636,71 @@ class AddCommonTypesView(ConditionalLoginRequiredMixin, View):
         else:
             messages.info(request, _('All common types are already there.'))
         return redirect('plugins:netbox_relationships:relationshiptype_list')
+
+
+class RuleScopeRowView(ConditionalLoginRequiredMixin, View):
+    """
+    One scope row of the rule form (HTMX): a new, empty row, or a row
+    redrawn after its mode or kind changed. Objects already picked stay when
+    only the mode changes.
+    """
+    def get(self, request):
+        if not request.user.has_perm('netbox_relationships.view_relationshiprule'):
+            raise PermissionDenied
+        source = request.GET.get('source_type', '')
+        content_type = ContentType.objects.filter(pk=source).first() if source.isdigit() else None
+        model = content_type.model_class() if content_type is not None else None
+        exclude = request.GET.get('scope_mode') == forms.SCOPE_EXCLUDE
+        label = request.GET.get('scope_kind', '')
+        values = []
+        for name in request.GET:
+            parsed = forms.parse_scope_field(name)
+            if parsed and parsed[0] == label:
+                values += [pk for pk in request.GET.getlist(name) if pk.isdigit()]
+        form = forms.ScopeRowForm(model=model, exclude=exclude, label=label, values=values)
+        return render(request, 'netbox_relationships/inc/rule_scope_row.html', {
+            'exclude': form.exclude, 'label': form.label, 'picker': form.picker, 'kind_groups': form.kind_groups,
+        })
+
+
+class RuleScopePreviewView(ConditionalLoginRequiredMixin, View):
+    """
+    The rule form's Result (HTMX): what the scope rows and filter in the
+    address pick right now, without saving anything.
+    """
+    LIMIT = 15
+
+    def get(self, request):
+        if not request.user.has_perm('netbox_relationships.view_relationshiprule'):
+            raise PermissionDenied
+        from . import rules
+        from .scope import Scope
+
+        source = request.GET.get('source_type', '')
+        content_type = ContentType.objects.filter(pk=source).first() if source.isdigit() else None
+        model = content_type.model_class() if content_type is not None else None
+        context = {'model': model}
+        if model is not None:
+            rows = []
+            for name in request.GET:
+                parsed = forms.parse_scope_field(name)
+                if not parsed:
+                    continue
+                label, exclude = parsed
+                kind_model = forms._model_of(label)
+                pks = [pk for pk in request.GET.getlist(name) if pk.isdigit()]
+                if kind_model is not None and pks:
+                    rows += [(label, obj, exclude) for obj in kind_model.objects.filter(pk__in=pks)]
+            text = request.GET.get('source_filter', '')
+            error = rules.filter_error(model, text)
+            scope = Scope(model, rows, None if error else rules.filtered(model, text))
+            found = scope.queryset(model.objects.all())
+            if hasattr(found, 'restrict'):
+                found = found.restrict(request.user, 'view')
+            context.update({
+                'filter_error': error,
+                'count': found.count(),
+                'objects': list(found[:self.LIMIT]),
+                'everything': not rows and not text.strip(),
+            })
+        return render(request, 'netbox_relationships/inc/rule_scope_result.html', context)

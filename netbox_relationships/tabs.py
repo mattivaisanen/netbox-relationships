@@ -164,6 +164,24 @@ def rows_for(user, obj):
     return out
 
 
+#: A card with more links than this lists them by kind of link, with counts.
+GROUP_ABOVE = 10
+
+
+def grouped(rows):
+    """
+    [{'label', 'kind', 'rows'}]: rows by link label and the other end's kind
+    ("is the uplink of", "Access switch"), most first. None for a short list.
+    """
+    if len(rows) <= GROUP_ABOVE:
+        return None
+    groups = {}
+    for row in rows:
+        groups.setdefault((row['label'], row['other']['kind']), []).append(row)
+    return [{'label': label, 'kind': kind, 'rows': items}
+            for (label, kind), items in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))]
+
+
 class RelationshipsTabView(generic.ObjectView):
     template_name = 'netbox_relationships/object_relationships.html'
     tab = ViewTab(label=_('Relationships'), badge=edge_count, permission=PERMISSION, weight=2100)
@@ -176,6 +194,7 @@ class RelationshipsTabView(generic.ObjectView):
         return {
             'base_template': get_default_template(type(instance)),
             'rows': rows,
+            'groups': {name: grouped(rows[name]) for name in ('needs', 'needed_by', 'other')},
             'paths': paths.analyse(request.user, (ct.pk, instance.pk)) if rows['needs'] else None,
             'impact_url': f"{reverse('plugins:netbox_relationships:impact')}?object={object_key}",
             'can_add': request.user.has_perm('netbox_relationships.add_relationship'),

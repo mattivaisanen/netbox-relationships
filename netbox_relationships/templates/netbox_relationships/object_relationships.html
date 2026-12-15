@@ -17,9 +17,9 @@
 {% endif %}
 <div class="row mb-3 nbrel-page">
   <div class="col col-md-6">
-    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Needs") rows=rows.needs direction='needs' help=_("What this object needs to work") %}
-    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Needed by") rows=rows.needed_by direction='needed_by' help=_("What stops or weakens if this object fails") %}
-    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Other links") rows=rows.other help=_("Connections and notes that carry no impact") %}
+    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Needs") rows=rows.needs groups=groups.needs group_id='nbrel-needs' direction='needs' help=_("What this object needs to work") %}
+    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Needed by") rows=rows.needed_by groups=groups.needed_by group_id='nbrel-needed-by' direction='needed_by' help=_("What stops or weakens if this object fails") %}
+    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Other links") rows=rows.other groups=groups.other group_id='nbrel-other' help=_("Connections and notes that carry no impact") %}
   </div>
   <div class="col col-md-6">
     {% if paths %}{% include 'netbox_relationships/inc/paths.html' %}{% endif %}

@@ -1,10 +1,11 @@
 """
 Relationship rules: "every object matching a filter needs these objects".
 
-A rule picks objects with the same filters as NetBox's list views (the
-part of a list view's address after "?"), so anything that can be filtered
-there can be picked: devices by role and site, VMs by cluster, IP
-addresses by prefix, objects of other plugins. Its links are live index
+A rule picks objects with scope rows (scope.py: devices and VMs by site,
+cluster, role, tag..., any object one by one) and, optionally, the same
+filters as NetBox's list views (the part of a list view's address after
+"?"), so anything that can be filtered there can be picked: IP addresses by
+prefix, objects of other plugins. Its links are live index
 rows with origin "rule", owned by the rule:
 
 - saving a rule (or changing its targets) works its links out again;
@@ -72,20 +73,37 @@ def filter_error(model, text):
     return None
 
 
-def matches(rule, queryset=None):
-    """The objects the rule picks (a queryset), restricted to `queryset` when given."""
-    model = rule.source_type.model_class()
-    if model is None:
-        return []
-    base = queryset if queryset is not None else model.objects.all()
-    query = _query(rule.source_filter)
+def filtered(model, text, base=None):
+    """Objects of `model` matching the filter `text` (a queryset), or None for an empty filter."""
+    query = _query(text)
     if not query:
-        return base
+        return None
+    base = base if base is not None else model.objects.all()
     filterset_class = filterset_for(model)
     if filterset_class is None:
         return base.none()
     filterset = filterset_class(query, base)
     return filterset.qs if filterset.is_valid() else base.none()
+
+
+def scope_of(rule):
+    """The rule's Scope (scope.py): its rows and its filter."""
+    from .scope import Scope
+
+    model = rule.source_type.model_class()
+    rows = []
+    for row in rule.scope_rows.select_related('object_type'):
+        rows.append((f'{row.object_type.app_label}.{row.object_type.model}', row.object, row.exclude))
+    return Scope(model, rows, filtered(model, rule.source_filter) if model is not None else None)
+
+
+def matches(rule, queryset=None, scope=None):
+    """The objects the rule picks (a queryset), restricted to `queryset` when given."""
+    model = rule.source_type.model_class()
+    if model is None:
+        return []
+    base = queryset if queryset is not None else model.objects.all()
+    return (scope or scope_of(rule)).queryset(base)
 
 
 def _rows(rule, objects):

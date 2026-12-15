@@ -48,7 +48,8 @@ from .choices import (
     ServiceKindChoices,
     StatusChoices,
 )
-from .models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType, RuleTarget
+from .models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType, RuleScope, RuleTarget
+from .scope import criteria_for, kinds_for
 
 
 def linkable_types():
@@ -544,11 +545,82 @@ def _type_label(ct):
     return str(ct.model_class()._meta.verbose_name).capitalize() if ct.model_class() else ct.model
 
 
+#
+# Rule scope rows (like the calendar plugin's event scope; see scope.py)
+#
+
+SCOPE_INCLUDE, SCOPE_EXCLUDE = 'include', 'exclude'
+
+#: Sent with the rule form when its scope section was shown, so saving
+#: knows that no rows means "no rows" (and not "left out by a script").
+SCOPE_SHOWN = 'scope_shown'
+
+
+def scope_field(label, exclude=False):
+    """The rule form's picker for one row ("dcim.site" -> "scope_include__dcim__site")."""
+    app_label, model = label.split('.')
+    return f'scope_{SCOPE_EXCLUDE if exclude else SCOPE_INCLUDE}__{app_label}__{model}'
+
+
+def parse_scope_field(name):
+    """(label, exclude) of a name made by scope_field(), or None for any other name."""
+    parts = name.split('__')
+    if len(parts) != 3 or parts[0] not in (f'scope_{SCOPE_INCLUDE}', f'scope_{SCOPE_EXCLUDE}'):
+        return None
+    return f'{parts[1]}.{parts[2]}', parts[0] == f'scope_{SCOPE_EXCLUDE}'
+
+
+def _model_of(label):
+    try:
+        return ContentType.objects.get_by_natural_key(*label.split('.')).model_class()
+    except (ContentType.DoesNotExist, ValueError):
+        return None
+
+
+def scope_kind_groups(model):
+    """The kind menu of a scope row, as [(group, [(label, name)])]: criteria, then the objects themselves."""
+    if model is None:
+        return []
+    plural = str(model._meta.verbose_name_plural).capitalize()
+    criteria = [(label, str(_model_of(label)._meta.verbose_name).capitalize())
+                for label in criteria_for(model) if _model_of(label) is not None]
+    groups = []
+    if criteria:
+        groups.append((_('{objects} by').format(objects=plural), criteria))
+    groups.append((_('Specific objects'), [(model._meta.label_lower, plural)]))
+    return groups
+
+
+def scope_picker(label):
+    """The objects picker of one scope row."""
+    model = _model_of(label)
+    return DynamicModelMultipleChoiceField(
+        queryset=model.objects.all(), required=False, label=str(model._meta.verbose_name_plural).capitalize(),
+    )
+
+
+class ScopeRowForm(forms.Form):
+    """One scope row on its own, drawn by the row view when a row is added or changed."""
+
+    def __init__(self, model=None, exclude=False, label='', values=(), *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.exclude = exclude
+        self.kind_groups = scope_kind_groups(model)
+        # A kind the rule's object type does not offer starts the row over.
+        self.label = label if label in kinds_for(model) else ''
+        self.picker = None
+        if self.label:
+            name = scope_field(self.label, exclude)
+            self.fields[name] = scope_picker(self.label)
+            self.initial[name] = list(values)
+            self.picker = self[name]
+
+
 class RelationshipRuleForm(PrimaryModelForm):
     """
-    A rule: which objects (type and filter), which way, and the target
-    objects. Changing either object type redraws the form (HTMX), so the
-    target search fits the type picked.
+    A rule: which objects (type, scope rows and filter), which way, and the
+    target objects. Changing either object type redraws the form (HTMX), so
+    the scope kinds and the target search fit the type picked.
     """
     source_type = ContentTypeChoiceField(
         label=_('Object type'), queryset=ContentType.objects.none(), widget=HTMXSelect(),
@@ -556,8 +628,8 @@ class RelationshipRuleForm(PrimaryModelForm):
     )
     source_filter = forms.CharField(
         label=_('Filter'), max_length=1000, required=False,
-        help_text=_('Filter the list view of that type, then paste its address (or the part after "?"). '
-                    'Empty: every object of the type.'),
+        help_text=_('Optional extra condition: filter the list view of that type, then paste its address '
+                    '(or the part after "?").'),
     )
     target_type = ContentTypeChoiceField(
         label=_('Target type'), queryset=ContentType.objects.none(), widget=HTMXSelect(),
@@ -568,7 +640,10 @@ class RelationshipRuleForm(PrimaryModelForm):
 
     fieldsets = (
         FieldSet('name', 'enabled', 'description', 'tags', name=_('Rule')),
-        FieldSet('source_type', 'source_filter', name=_('Objects')),
+        FieldSet('source_type', name=_('Objects')),
+        # Drawn as rows by inc/rule_scope.html.
+        FieldSet(name=_('Scope'), html_id='scope_fields'),
+        FieldSet('source_filter', name=_('Scope by filter')),
         FieldSet('direction', 'type', 'target_type', 'targets', name=_('Link')),
         FieldSet('impact', 'label', 'group', 'group_min', 'status', 'criticality', name=_('Details')),
     )
@@ -582,7 +657,7 @@ class RelationshipRuleForm(PrimaryModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['source_type'].queryset = filterable_types()
+        self.fields['source_type'].queryset = linkable_types()
         self.fields['target_type'].queryset = linkable_types()
         for name in ('source_type', 'target_type'):
             self.fields[name].label_from_instance = _type_label
@@ -598,6 +673,58 @@ class RelationshipRuleForm(PrimaryModelForm):
         if content_type is not None and content_type.model_class() is not None:
             self.fields['targets'].queryset = content_type.model_class().objects.all()
             self.fields['targets'].required = True
+        self._setup_scope()
+
+    @property
+    def source_model(self):
+        value = get_field_value(self, 'source_type')
+        content_type = ContentType.objects.filter(pk=value).first() if str(value).isdigit() else None
+        return content_type.model_class() if content_type is not None else None
+
+    def _setup_scope(self):
+        """One picker field per scope row: from the form data, else from the rule's rows."""
+        source = self.data if self.is_bound else self.initial
+        values = {}
+        if self.instance.pk and SCOPE_SHOWN not in source:
+            for row in self.instance.scope_rows.select_related('object_type'):
+                label = f'{row.object_type.app_label}.{row.object_type.model}'
+                values.setdefault(scope_field(label, row.exclude), []).append(row.object_id)
+        for key in source:
+            if parse_scope_field(key):
+                values[key] = source.getlist(key) if hasattr(source, 'getlist') else list(source[key] or ())
+        kinds = kinds_for(self.source_model)
+        self.scope_names = []
+        # Include rows first, then exclude rows, each in the menu's order.
+        for name in sorted(values, key=lambda n: (parse_scope_field(n)[1], kinds.index(parse_scope_field(n)[0])
+                                                  if parse_scope_field(n)[0] in kinds else 0)):
+            label, _exclude = parse_scope_field(name)
+            if label not in kinds:
+                continue  # left over from another object type
+            self.fields[name] = scope_picker(label)
+            if not self.is_bound:
+                self.initial[name] = values[name]
+            self.scope_names.append(name)
+
+    @property
+    def scope_rows(self):
+        """The rows for the template: exclude, kind and picker of each."""
+        groups = scope_kind_groups(self.source_model)
+        return [
+            {'exclude': parse_scope_field(name)[1], 'label': parse_scope_field(name)[0], 'picker': self[name],
+             'kind_groups': groups}
+            for name in self.scope_names
+        ]
+
+    def clean(self):
+        super().clean()
+        for name in self.scope_names:
+            label, exclude = parse_scope_field(name)
+            if exclude:
+                both = set(self.cleaned_data.get(name) or ()) & set(self.cleaned_data.get(scope_field(label)) or ())
+                if both:
+                    self.add_error(name, _('Included and excluded at once: {objects}.').format(
+                        objects=', '.join(str(obj) for obj in both)))
+        return self.cleaned_data
 
     def save(self, *args, **kwargs):
         rule = super().save(*args, **kwargs)
@@ -609,7 +736,27 @@ class RelationshipRuleForm(PrimaryModelForm):
         have = set(current.values_list('target_id', flat=True))
         for pk in sorted(wanted - have):
             RuleTarget.objects.create(rule=rule, target_type=content_type, target_id=pk)
+        self._save_scope(rule)
         return rule
+
+    def _save_scope(self, rule):
+        """Make the rule's scope rows match the pickers."""
+        if SCOPE_SHOWN not in self.data and not self.scope_names:
+            return  # sent without the scope section: leave the rows be
+        wanted = {}
+        for name in self.scope_names:
+            _label, exclude = parse_scope_field(name)
+            for obj in self.cleaned_data.get(name) or ():
+                wanted[(ContentType.objects.get_for_model(obj).pk, obj.pk)] = exclude
+        for row in rule.scope_rows.all():
+            key = (row.object_type_id, row.object_id)
+            if key not in wanted:
+                row.delete()
+            elif wanted.pop(key) != row.exclude:
+                row.exclude = not row.exclude
+                row.save()
+        for (type_id, object_id), exclude in wanted.items():
+            RuleScope.objects.create(rule=rule, object_type_id=type_id, object_id=object_id, exclude=exclude)
 
 
 class RelationshipRuleBulkEditForm(PrimaryModelBulkEditForm):

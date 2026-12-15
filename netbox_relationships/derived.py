@@ -249,6 +249,7 @@ class NetworkProvider(Provider):
 
     def build(self, ids=None):
         network = topology.Network()
+        uplinks = []
         for link, direction in network.directed():
             near, far = link.near, link.far
             common = {
@@ -258,17 +259,42 @@ class NetworkProvider(Provider):
             if direction == 'managed':
                 yield Edge(near[1], near[0], near[1], far[0], far[1], MANAGED_VIA, owner_model=near[0], **common)
             elif direction == 'needs':
-                yield Edge(near[1], near[0], near[1], far[0], far[1], UPLINK, group='uplinks',
-                           owner_model=near[0], **common)
+                uplinks.append(Edge(near[1], near[0], near[1], far[0], far[1], UPLINK, group='uplinks',
+                                    owner_model=near[0], **common))
             elif direction == 'needed':
-                yield Edge(far[1], far[0], far[1], near[0], near[1], UPLINK, group='uplinks',
-                           owner_model=far[0], **common)
+                uplinks.append(Edge(far[1], far[0], far[1], near[0], near[1], UPLINK, group='uplinks',
+                                    owner_model=far[0], **common))
             else:
                 spec = PEER if direction == 'peer' else CONNECTS
                 first, second = sorted((near, far), key=topology.node_key)
                 if first[0] == topology.CIRCUIT:
                     first, second = second, first  # a circuit owns nothing
                 yield Edge(first[1], first[0], first[1], second[0], second[1], spec, owner_model=first[0], **common)
+        yield from self._shared_uplinks(network, uplinks)
+
+    @staticmethod
+    def _shared_uplinks(network, uplinks):
+        """
+        Uplink edges, with a stack's uplinks shared by all its members: a
+        member whose own uplink is cut still gets out through another
+        member's. So each member also gets every other member's uplinks, with
+        that member as the first hop, and losing one member (or one uplink)
+        leaves the others at risk instead of down.
+        """
+        device_ct = ContentType.objects.get_for_model(apps.get_model('dcim.device')).pk
+        members = {}
+        for edge in uplinks:
+            node = (edge.source_model, edge.source_id)
+            group = network.group(node)
+            if group != node:
+                members.setdefault(group, set()).add(node)
+        for edge in uplinks:
+            yield edge
+            node = (edge.source_model, edge.source_id)
+            for other in sorted(members.get(network.group(node), set()) - {node}):
+                yield edge._replace(
+                    owner_id=other[1], source_id=other[1], hops=(f'{device_ct}:{edge.source_id}',) + edge.hops,
+                )
 
 
 class DeviceBayProvider(Provider):

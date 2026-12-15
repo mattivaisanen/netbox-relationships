@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.1 (2026-12-15)
+
+New:
+
+- Rule scope: pick a rule's objects with rows of include or exclude, a
+  kind (site, region, cluster, role, tag, tenant, ...) and objects, with a
+  live Result preview. The filter stays as an optional extra condition.
+- A card with many links on the Relationships tab lists them by kind with
+  a count. The object page card shows counts only.
+
+Changed:
+
+- Links of a stack or switch pair stay on the member switch they are
+  cabled to, instead of on the virtual chassis. Members share their
+  uplinks, so losing one member leaves the others at risk.
+
+Fixed:
+
+- Upgrading no longer rolls back a migration on PostgreSQL (rule checks ran
+  on Django's own migration records).
+- All links failed where another plugin has a model with a reverse
+  `device` relation.
+- VM names in graphs no longer start with their host's name.
+- The "updating relationships" notice no longer stays when no background
+  worker runs.
+
+Upgrading: run `migrate`.
+
 ## 0.3.0 (2026-12-15)
 
 New:

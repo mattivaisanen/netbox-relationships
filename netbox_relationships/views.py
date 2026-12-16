@@ -366,7 +366,8 @@ class ImpactView(ConditionalLoginRequiredMixin, View):
         queryset = model.objects.all()
         if hasattr(queryset, 'restrict'):
             queryset = queryset.restrict(request.user, 'view')
-        fields = {field.name for field in model._meta.get_fields()}
+        # Real columns only: a plugin's reverse relation can also be called "name".
+        fields = {field.name for field in model._meta.concrete_fields}
         match = None
         if 'name' in fields:
             match = queryset.filter(name__iexact=name).first()

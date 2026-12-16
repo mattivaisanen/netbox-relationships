@@ -27,6 +27,7 @@ from ..models import (
     RuleScope,
     RuleTarget,
 )
+from ..scope import kinds_for
 
 
 class RelationshipTypeSerializer(NetBoxModelSerializer):
@@ -167,6 +168,22 @@ class RelationshipRuleSerializer(NetBoxModelSerializer):
             'description', 'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'enabled', 'description')
+
+    def validate(self, data):
+        # NetBox's validate() builds a model instance from the data to run
+        # full_clean(); targets and scope are not model fields, so they wait.
+        extra = {name: data.pop(name) for name in ('targets', 'scope') if name in data}
+        data = super().validate(data)
+        data.update(extra)
+        # Scope rows must be of a kind the rule's object type offers (scope.py).
+        source_type = data.get('source_type') or getattr(self.instance, 'source_type', None)
+        model = source_type.model_class() if source_type is not None else None
+        kinds = kinds_for(model)
+        for content_type, object_id, _exclude in data.get('scope') or ():
+            label = f'{content_type.app_label}.{content_type.model}'
+            if label not in kinds:
+                raise serializers.ValidationError({'scope': f'{label} can not scope a rule on this object type.'})
+        return data
 
     def _save_targets(self, rule, targets):
         if targets is None:

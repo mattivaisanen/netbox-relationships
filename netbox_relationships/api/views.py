@@ -99,5 +99,8 @@ class ImpactView(_AnalysisView):
         if not isinstance(objects, list):
             raise ValidationError({'objects': 'A list of object references.'})
         include_planned = request.data.get('include_planned')
+        if isinstance(include_planned, str):
+            # A form-encoded "false" is a string, and any non-empty string is true.
+            include_planned = include_planned.strip().lower() in ('1', 'true', 'yes', 'on')
         result = impact.analyse(request.user, _objects(objects), include_planned=include_planned)
         return Response(impact.serializable(result))

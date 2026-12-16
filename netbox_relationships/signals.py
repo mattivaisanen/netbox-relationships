@@ -24,7 +24,7 @@ Keeps the edge index current. Connected from NetBoxRelationshipsConfig.ready().
 import logging
 
 from django.apps import apps
-from django.db import models, router, transaction
+from django.db import DatabaseError, models, router, transaction
 from django.db.models.deletion import Collector
 from django.db.models.signals import m2m_changed, post_delete, post_migrate, post_save, pre_delete
 
@@ -198,8 +198,18 @@ def _tags_changed(sender, instance, action=None, **kwargs):
 
 def _object_deleting(sender, instance, origin=None, **kwargs):
     """Before an object is deleted: drop its relationships, edges and rule targets."""
-    if instance.pk is None:
-        return
+    if instance.pk is None or not isinstance(instance.pk, int):
+        return  # index rows hold integer ids only
+    try:
+        # A savepoint: with this plugin's tables not (fully) migrated yet, as
+        # when another app's migration deletes rows, the delete goes on without us.
+        with transaction.atomic():
+            _drop_links_of(instance, origin)
+    except DatabaseError:
+        logger.exception('Could not drop the relationships of %r', instance)
+
+
+def _drop_links_of(instance, origin):
     from django.contrib.contenttypes.models import ContentType
     from django.db.models import Q
 
@@ -235,7 +245,8 @@ def _watched_models():
     """
     for model in apps.get_models():
         meta = model._meta
-        if meta.app_label in _SKIP_APPS or meta.auto_created or meta.proxy:
+        # Proxy models too: deleting through a proxy sends the proxy as sender.
+        if meta.app_label in _SKIP_APPS or meta.auto_created:
             continue
         if meta.app_label == APP_LABEL and model is not LogicalService:
             continue

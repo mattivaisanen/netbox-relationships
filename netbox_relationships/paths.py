@@ -18,7 +18,7 @@ from collections import defaultdict
 
 from . import settings
 from .choices import ImpactChoices, ImpactStateChoices, StatusChoices
-from .graph import DOWN, Filters, key, parse_key, resolve, walk
+from .graph import DOWN, Filters, key, parse_key, resolve, shared_copy, walk
 from .impact import _RANK, _group_state, _over
 
 FAILED, AT_RISK = ImpactStateChoices.FAILED, ImpactStateChoices.AT_RISK
@@ -111,8 +111,18 @@ def analyse(user, node):
         return {'chains': [], 'more': 0, 'single_points': [], 'spares': [], 'shared_cabling': [],
                 'truncated': truncated}
 
+    # Candidates: everything on the way, and the stack members whose uplinks
+    # this one borrows (the first hop of a shared uplink copy, see derived.py).
+    candidates = set(hops)
+    for row in rows:
+        if shared_copy(row):
+            member = parse_key(row['hops'][0])
+            if member is not None:
+                candidates.add(member)
+                hops.setdefault(member, 1)
+
     single, spares = [], []
-    for candidate in hops:
+    for candidate in candidates:
         if candidate == node:
             continue
         state = simulate(rows, candidate).get(node)

@@ -114,11 +114,16 @@ def rows_for(user, obj):
     nodes = resolve(user, others)
     all_rows = [row for row, _other in found['needs'] + found['needed_by']] + through
     hop_nodes = _hop_nodes(user, all_rows)
-    out = {'needs': [], 'needed_by': [], 'other': [], 'through': []}
+    out = {'needs': [], 'needed_by': [], 'other': [], 'through': [], 'via_stack': 0}
     folded = {}
     seen = set()
     for row, other in found['needs'] + found['needed_by']:
-        if row['pk'] in seen or shared_copy(row):
+        if shared_copy(row):
+            # Not listed, but this stack member does get out through it.
+            if (row['source_type_id'], row['source_id']) == me:
+                out['via_stack'] += 1
+            continue
+        if row['pk'] in seen:
             continue
         seen.add(row['pk'])
         outgoing = (row['source_type_id'], row['source_id']) == me
@@ -196,7 +201,8 @@ class RelationshipsTabView(generic.ObjectView):
             'base_template': get_default_template(type(instance)),
             'rows': rows,
             'groups': {name: grouped(rows[name]) for name in ('needs', 'needed_by', 'other')},
-            'paths': paths.analyse(request.user, (ct.pk, instance.pk)) if rows['needs'] else None,
+            # Also for a stack member whose only way out is another member's uplink.
+            'paths': paths.analyse(request.user, (ct.pk, instance.pk)) if rows['needs'] or rows['via_stack'] else None,
             'impact_url': f"{reverse('plugins:netbox_relationships:impact')}?object={object_key}",
             'can_add': request.user.has_perm('netbox_relationships.add_relationship'),
             'refreshing': jobs.refresh_waiting(),

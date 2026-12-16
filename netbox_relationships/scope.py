@@ -119,6 +119,11 @@ class Scope:
                 found = (self.excluded if exclude else self.criteria).setdefault(kind, [])
                 if obj is not None:
                     found.append(obj)
+            elif not exclude:
+                # A kind this object type has no criterion for (a row left from
+                # another type, or sent through the API): it matches nothing,
+                # so the rule shrinks instead of picking every object.
+                self.criteria.setdefault(kind, [])
 
     @property
     def has_conditions(self):

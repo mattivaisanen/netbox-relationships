@@ -58,8 +58,15 @@ def _rows():
         'image attachments': ImageAttachment.objects.filter(**ours),
         'saved table configs': TableConfig.objects.filter(**ours),
         'search index entries': CachedValue.objects.filter(**ours),
-        'background jobs': Job.objects.filter(**ours),
+        # Jobs about our objects, and our own refresh and nightly rebuild jobs:
+        # a waiting one would make the worker fail to import this plugin.
+        'background jobs': Job.objects.filter(Q(**ours) | Q(name__in=_job_names())),
     }
+
+
+def _job_names():
+    from netbox_relationships.jobs import RebuildRelationshipIndexJob, RefreshNetworkJob
+    return [RebuildRelationshipIndexJob.name, RefreshNetworkJob.name]
 
 
 def _object_type_users():
@@ -121,8 +128,13 @@ class Command(BaseCommand):
             return
 
         with transaction.atomic():
-            for queryset in rows.values():
-                queryset.delete()
+            for name, queryset in rows.items():
+                if name == 'background jobs':
+                    # One by one: Job.delete() also takes the job off the worker's queue.
+                    for job in queryset:
+                        job.delete()
+                else:
+                    queryset.delete()
             for objects in users.values():
                 for obj in objects:
                     if _only_ours(obj):

@@ -223,6 +223,22 @@ class ChassisAndBayTests(NetworkTestCase):
         states = {entry['id']: entry['state'] for entry in result['affected']}
         self.assertEqual(states.get(f'{device.pk}:{self.core.pk}'), 'at_risk')
 
+    def test_a_member_without_uplinks_needs_the_other_members(self):
+        pair = VirtualChassis.objects.create(name='core-pair')
+        second = self.device('core-2', 'core')
+        Device.objects.filter(pk=self.core.pk).update(virtual_chassis=pair, vc_position=1)
+        Device.objects.filter(pk=second.pk).update(virtual_chassis=pair, vc_position=2)
+        # Only the first member has an uplink; a switch hangs on the second one.
+        hanging = self.device('access-2', 'access')
+        self.cable([self.port(hanging, 'up')], [self.port(second, 'down')])
+        self.mark_gateway()
+        states = {entry['id']: entry['state'] for entry in analyse(None, [node(self.core)])['affected']}
+        self.assertEqual(states.get(key(*node(second))), 'down')
+        self.assertEqual(states.get(key(*node(hanging))), 'down')
+        # Failing the stack itself fails every member.
+        states = {entry['id']: entry['state'] for entry in analyse(None, [node(pair)])['affected']}
+        self.assertEqual(states.get(key(*node(self.access))), 'down')
+
     def test_a_device_in_a_bay_runs_on_its_parent(self):
         self.box.subdevice_role = 'parent'
         self.box.save()

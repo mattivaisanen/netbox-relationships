@@ -335,24 +335,10 @@ class ImpactView(ConditionalLoginRequiredMixin, View):
         # "Add" resolves a type and a name to one more object.
         if add_form.is_valid() and add_form.cleaned_data.get('object_type') and add_form.cleaned_data.get('name'):
             content_type = add_form.cleaned_data['object_type']
-            model = content_type.model_class()
-            queryset = model.objects.restrict(request.user, 'view') if hasattr(model.objects, 'restrict') else \
-                model.objects.all()
             name = add_form.cleaned_data['name'].strip()
-            match = None
-            fields = {field.name for field in model._meta.get_fields()}
-            if 'name' in fields:
-                match = queryset.filter(name__iexact=name).first()
-            if match is None and 'label' in fields:
-                # Cables have a label, not a name.
-                match = queryset.filter(label__iexact=name).first()
-            if match is None and name.lstrip('#').isdigit():
-                # "#12" or "12": by ID, as NetBox shows unlabelled cables.
-                match = queryset.filter(pk=int(name.lstrip('#'))).first()
+            match = self._find(request, content_type, name)
             if match is None:
-                messages.warning(request, _('No {type} named "{name}".').format(
-                    type=model._meta.verbose_name, name=name,
-                ))
+                messages.warning(request, _('No {type} named "{name}".').format(type=content_type.name, name=name))
             elif (content_type.pk, match.pk) not in objects:
                 objects.append((content_type.pk, match.pk))
             add_form = forms.ImpactAddForm()
@@ -370,6 +356,28 @@ class ImpactView(ConditionalLoginRequiredMixin, View):
             'result': result,
             'query': '&'.join(f'object={k}' for k in keys),
         })
+
+    @staticmethod
+    def _find(request, content_type, name):
+        """The object of this type the user may view, by name, label (cables) or ID; or None."""
+        model = content_type.model_class()
+        if model is None:
+            return None  # the type of a plugin that is no longer installed
+        queryset = model.objects.all()
+        if hasattr(queryset, 'restrict'):
+            queryset = queryset.restrict(request.user, 'view')
+        fields = {field.name for field in model._meta.get_fields()}
+        match = None
+        if 'name' in fields:
+            match = queryset.filter(name__iexact=name).first()
+        if match is None and 'label' in fields:
+            # Cables have a label, not a name.
+            match = queryset.filter(label__iexact=name).first()
+        number = name.lstrip('#')
+        if match is None and number.isdigit() and len(number) < 19:
+            # "#12" or "12": by ID, as NetBox shows unlabelled cables (bigint at most).
+            match = queryset.filter(pk=int(number)).first()
+        return match
 
 
 class GapsView(ConditionalLoginRequiredMixin, View):
@@ -591,20 +599,13 @@ class RebuildIndexView(ConditionalLoginRequiredMixin, View):
     """
 
     def post(self, request):
-        from core.choices import JobStatusChoices
-        from core.models import Job
-
-        from .jobs import RebuildRelationshipIndexJob
+        from .jobs import RebuildRelationshipIndexJob, rebuild_waiting
 
         if not request.user.has_perm('netbox_relationships.change_relationship'):
             return HttpResponseForbidden()
         # One at a time: a second click while a rebuild waits or runs adds nothing.
         # (The nightly run sits there as "scheduled" and doesn't count.)
-        waiting = Job.objects.filter(
-            name=RebuildRelationshipIndexJob.name,
-            status__in=[JobStatusChoices.STATUS_PENDING, JobStatusChoices.STATUS_RUNNING],
-        ).exists()
-        if not waiting:
+        if not rebuild_waiting():
             RebuildRelationshipIndexJob.enqueue(user=request.user)
             messages.success(request, _(
                 'Rebuild started in the background. Reload this page in a moment to see the links.'

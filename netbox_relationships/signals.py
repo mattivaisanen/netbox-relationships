@@ -62,6 +62,15 @@ def _uid(what):
     return f'{APP_LABEL}:{what}'
 
 
+def _historical(model):
+    """
+    True for the stand-in models a migration builds from its history
+    (RunPython code). They can be saved while tables are half migrated, so
+    no receiver here should query anything for them.
+    """
+    return model.__module__ == '__fake__'
+
+
 def _relationship_saved(sender, instance, **kwargs):
     edges.sync_relationship(instance)
 
@@ -134,9 +143,13 @@ def schedule_rule_refresh(rule_pk):
     if not queued:
         # Nothing queued in this transaction: what is left over is from one rolled back.
         _pending_rules.clear()
-    if not queued or not _pending_rules:
-        transaction.on_commit(_run_rule_refreshes)
+    # An empty set with a refresh queued: that refresh already ran (its callback
+    # can stay listed in tests), so queue another.
+    schedule = not queued or not _pending_rules
+    # Added before on_commit(): outside a transaction it runs the refresh right away.
     _pending_rules.add(rule_pk)
+    if schedule:
+        transaction.on_commit(_run_rule_refreshes)
 
 
 def _rule_saved(sender, instance, **kwargs):
@@ -154,7 +167,7 @@ def _rule_part_changed(sender, instance, **kwargs):
 
 def _object_saved(sender, instance, raw=False, **kwargs):
     """Any object saved: re-check it against the rules for its type (one query when there are none)."""
-    if raw or sender._meta.app_label in _SKIP_APPS:
+    if raw or _historical(sender) or sender._meta.app_label in _SKIP_APPS:
         return
     if sender._meta.app_label == APP_LABEL and sender is not LogicalService:
         return
@@ -172,7 +185,7 @@ def _tags_changed(sender, instance, action=None, **kwargs):
     a save): it may start or stop matching a rule, and tags on interfaces
     (uplink, downlink) and IP addresses (gateway) can turn network links.
     """
-    if not action or not action.startswith('post_') or not hasattr(instance, '_meta'):
+    if not action or not action.startswith('post_') or not hasattr(instance, '_meta') or _historical(type(instance)):
         return
     try:
         with transaction.atomic():  # savepoint, as in _object_saved

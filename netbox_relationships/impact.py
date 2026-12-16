@@ -99,7 +99,7 @@ def analyse(user, failed, include_planned=None):
     filters = Filters(statuses=statuses, impacting_only=True, exclude_pending=True)
     max_nodes = int(settings.get('max_nodes'))
 
-    failed = set(failed)
+    failed = _with_stack_members(set(failed))
     state = {node: FAILED for node in failed}
     via = {}  # node -> (edge row, the node it depends on)
     hops = {node: 0 for node in failed}
@@ -173,6 +173,23 @@ def analyse(user, failed, include_planned=None):
         'truncated': truncated,
         'links': _link_counts(failed) if not affected else {},
     }
+
+
+def _with_stack_members(failed):
+    """
+    `failed` plus the members of every virtual chassis in it. A stack (or a
+    switch pair) is "runs on its members", so nothing needs the chassis
+    object itself: losing the whole stack means losing every member.
+    """
+    from dcim.models import Device, VirtualChassis
+
+    chassis_ct = ContentType.objects.get_for_model(VirtualChassis).pk
+    stacks = [pk for ct_id, pk in failed if ct_id == chassis_ct]
+    if not stacks:
+        return failed
+    device_ct = ContentType.objects.get_for_model(Device).pk
+    members = Device.objects.filter(virtual_chassis_id__in=stacks).values_list('pk', flat=True)
+    return failed | {(device_ct, pk) for pk in members}
 
 
 def cut_links(failed, filters):

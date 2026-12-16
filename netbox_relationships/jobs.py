@@ -40,20 +40,30 @@ class RefreshNetworkJob(JobRunner):
 #: its own run.
 WAITING = ('pending', 'scheduled')
 
+#: A job still waiting this long after it was due was lost (no worker, or
+#: Redis restarted and dropped its queue). It no longer counts as waiting,
+#: so a new change queues a fresh refresh instead of none ever again.
+STALE_MINUTES = 15
 
-def refresh_waiting():
-    """True while a network refresh is queued or running (pages show a notice)."""
+
+def _recent(job_class, statuses):
+    """Jobs of `job_class` in `statuses` that are not stale (see STALE_MINUTES)."""
     from datetime import timedelta
 
+    from django.db.models import Q
     from django.utils import timezone
 
     from core.models import Job
 
-    # A refresh waiting for longer than this means no worker is running: say nothing rather than forever.
-    since = timezone.now() - timedelta(minutes=15)
-    return Job.objects.filter(
-        name=RefreshNetworkJob.name, status__in=WAITING + ('running',), created__gte=since,
-    ).exists()
+    since = timezone.now() - timedelta(minutes=STALE_MINUTES)
+    # A scheduled job is due at `scheduled`, any other at `created`.
+    due = Q(scheduled__isnull=False, scheduled__gte=since) | Q(scheduled__isnull=True, created__gte=since)
+    return Job.objects.filter(due, name=job_class.name, status__in=statuses)
+
+
+def refresh_waiting():
+    """True while a network refresh is queued or running (pages show a notice)."""
+    return _recent(RefreshNetworkJob, WAITING + ('running',)).exists()
 
 
 def queue_network_refresh(delay):
@@ -62,8 +72,11 @@ def queue_network_refresh(delay):
 
     from django.utils import timezone
 
-    from core.models import Job
-
-    if Job.objects.filter(name=RefreshNetworkJob.name, status__in=WAITING).exists():
+    if _recent(RefreshNetworkJob, WAITING).exists():
         return
     RefreshNetworkJob.enqueue(schedule_at=timezone.now() + timedelta(seconds=delay) if delay else None)
+
+
+def rebuild_waiting():
+    """True while a full rebuild started from the Links page waits or runs (the nightly one doesn't count)."""
+    return _recent(RebuildRelationshipIndexJob, ('pending', 'running')).exists()

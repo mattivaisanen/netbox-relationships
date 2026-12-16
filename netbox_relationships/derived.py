@@ -282,12 +282,11 @@ class NetworkProvider(Provider):
         leaves the others at risk instead of down.
         """
         device_ct = ContentType.objects.get_for_model(apps.get_model('dcim.device')).pk
+        # Every cabled member of each stack, also one with no uplink of its
+        # own: it reaches the network only through the other members' uplinks.
         members = {}
-        for edge in uplinks:
-            node = (edge.source_model, edge.source_id)
-            group = network.group(node)
-            if group != node:
-                members.setdefault(group, set()).add(node)
+        for node, group in network.group_of.items():
+            members.setdefault(group, set()).add(node)
         for edge in uplinks:
             yield edge
             node = (edge.source_model, edge.source_id)

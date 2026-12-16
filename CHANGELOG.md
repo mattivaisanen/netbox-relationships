@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.2 (2026-12-16)
+
+Fixed:
+
+- A stack member with no uplink of its own now depends on the other
+  members' uplinks: losing the member that holds them takes it, and what
+  hangs on it, down. Path to the top lists that member as a single point
+  of failure.
+- Failing a virtual chassis in impact analysis fails all its members.
+- Upgrading next to other plugins: their migrations can save or delete
+  objects before this plugin's tables exist. Those saves are skipped and
+  the index is rebuilt after `migrate`, and deletes no longer fail.
+- Network refresh and rebuild jobs lost by the worker (or a Redis
+  restart) no longer block new ones.
+- Rules saved outside a request (shell, scripts) get their links at once.
+- REST API: creating or updating a rule with targets or scope works.
+  Scope rows of a kind the rule's object type can't use are refused, and
+  such a row matches nothing instead of every object.
+- The Relationships card and Impact button can no longer break another
+  plugin's page, and find tabs on plugin models.
+- `prepare_relationships_uninstall` also removes this plugin's queued jobs.
+- Impact page and API: small input handling fixes.
+
 ## 0.3.1 (2026-12-15)
 
 New:

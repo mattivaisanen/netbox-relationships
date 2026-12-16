@@ -26,7 +26,7 @@ import logging
 from django.apps import apps
 from django.db import DatabaseError, models, router, transaction
 from django.db.models.deletion import Collector
-from django.db.models.signals import m2m_changed, post_delete, post_migrate, post_save, pre_delete
+from django.db.models.signals import m2m_changed, post_delete, post_migrate, post_save, pre_delete, pre_migrate
 
 from . import edges, jobs, rules, settings
 from .derived import PROVIDERS
@@ -55,6 +55,21 @@ _SKIP_APPS = {
 _receivers = []
 
 APP_LABEL = 'netbox_relationships'
+
+#: True while `manage.py migrate` runs (pre_migrate to post_migrate). Other
+#: apps' migrations can save NetBox objects while this plugin's tables are
+#: missing or half migrated, so saves are not looked at then; `_missed`
+#: remembers that one was skipped, and post_migrate rebuilds the index.
+_migrating = False
+_missed = False
+
+
+def _skip_while_migrating():
+    """True (and remembered) when a save must be skipped because migrate is running."""
+    global _missed
+    if _migrating:
+        _missed = True
+    return _migrating
 
 
 def _uid(what):
@@ -167,7 +182,7 @@ def _rule_part_changed(sender, instance, **kwargs):
 
 def _object_saved(sender, instance, raw=False, **kwargs):
     """Any object saved: re-check it against the rules for its type (one query when there are none)."""
-    if raw or _historical(sender) or sender._meta.app_label in _SKIP_APPS:
+    if raw or _historical(sender) or sender._meta.app_label in _SKIP_APPS or _skip_while_migrating():
         return
     if sender._meta.app_label == APP_LABEL and sender is not LogicalService:
         return
@@ -186,6 +201,8 @@ def _tags_changed(sender, instance, action=None, **kwargs):
     (uplink, downlink) and IP addresses (gateway) can turn network links.
     """
     if not action or not action.startswith('post_') or not hasattr(instance, '_meta') or _historical(type(instance)):
+        return
+    if _skip_while_migrating():
         return
     try:
         with transaction.atomic():  # savepoint, as in _object_saved
@@ -206,7 +223,11 @@ def _object_deleting(sender, instance, origin=None, **kwargs):
         with transaction.atomic():
             _drop_links_of(instance, origin)
     except DatabaseError:
-        logger.exception('Could not drop the relationships of %r', instance)
+        if _migrating:
+            # Expected while this plugin's own migrations have not run yet.
+            logger.warning('Relationships of %r not checked: tables not migrated yet', instance)
+        else:
+            logger.exception('Could not drop the relationships of %r', instance)
 
 
 def _drop_links_of(instance, origin):
@@ -256,6 +277,8 @@ def _watched_models():
 def _refresher(provider, owners_of):
     if provider.whole:
         def whole(sender, instance, **kwargs):
+            if _skip_while_migrating():
+                return
             try:
                 if owners_of is None or owners_of(instance):
                     schedule_network_refresh()
@@ -264,6 +287,8 @@ def _refresher(provider, owners_of):
         return whole
 
     def receiver(sender, instance, **kwargs):
+        if _skip_while_migrating():
+            return
         try:
             edges.refresh(provider, owners_of(instance))
         except Exception:
@@ -306,8 +331,8 @@ def connect():
 
 
 def _needs_rebuild(plan):
-    """True when this migrate applied one of our migrations, or the index is empty."""
-    if any(migration.app_label == APP_LABEL for migration, _backwards in plan or ()):
+    """True when this migrate applied one of our migrations, skipped a save, or the index is empty."""
+    if _missed or any(migration.app_label == APP_LABEL for migration, _backwards in plan or ()):
         return True
     return not EdgeIndex.objects.exists()
 
@@ -322,8 +347,15 @@ def _fully_migrated(using):
     return all(leaf in loader.applied_migrations for leaf in leaves)
 
 
+def _migrating_starts(sender, **kwargs):
+    global _migrating, _missed
+    _migrating, _missed = True, False
+
+
 def _migrated(sender, using='default', plan=None, **kwargs):
     """Rebuild the index after this plugin's migrations ran, or when it is empty."""
+    global _migrating
+    _migrating = False
     try:
         if not _fully_migrated(using):
             # A partial migrate (another app only, or up to an older migration):
@@ -340,4 +372,5 @@ def _migrated(sender, using='default', plan=None, **kwargs):
 
 
 def connect_post_migrate(app_config):
+    pre_migrate.connect(_migrating_starts, sender=app_config, dispatch_uid=_uid('pre_migrate'))
     post_migrate.connect(_migrated, sender=app_config, dispatch_uid=_uid('post_migrate'))

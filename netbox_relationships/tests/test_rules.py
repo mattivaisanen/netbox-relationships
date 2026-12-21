@@ -1,14 +1,16 @@
 """Relationship rules: live links for every object that matches a filter."""
 from django.contrib.contenttypes.models import ContentType
+from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
 from django.test import TestCase
+from django.urls import reverse
 
 from dcim.models import Device, DeviceRole
 from extras.models import Tag
 
 from ..edges import rebuild
 from ..models import EdgeIndex, RelationshipRule, RelationshipType, RuleScope, RuleTarget
-from .utils import make_devices
+from .utils import make_devices, make_superuser
 
 
 class RuleTests(TestCase):
@@ -129,3 +131,18 @@ class ScopeTests(TestCase):
             self.in_cluster.cluster.delete()
             self.site.delete()
         self.assertEqual(self.sources(), set())
+
+
+class ScopePreviewTests(TestCase):
+    def preview(self, model):
+        return self.client.get(reverse('plugins:netbox_relationships:rule_scope_preview'), {
+            'source_type': ContentType.objects.get_for_model(model).pk,
+        })
+
+    def test_lists_only_types_a_rule_can_pick(self):
+        make_devices('server')
+        self.client.force_login(make_superuser())
+        self.assertContains(self.preview(Device), 'server')
+        response = self.preview(Session)
+        self.assertIsNone(response.context['model'])
+        self.assertNotContains(response, self.client.session.session_key)

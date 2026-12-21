@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3 (2026-12-21)
+
+Security fix, upgrading is recommended:
+
+- The rule form's Result preview only lists object types a rule can pick,
+  and only objects the user may view.
+
 ## 0.3.2 (2026-12-16)
 
 Fixed:

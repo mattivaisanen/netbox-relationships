@@ -107,6 +107,10 @@ class RelationshipTable(PrimaryModelTable):
 
     class Meta(PrimaryModelTable.Meta):
         model = Relationship
+        empty_text = _(
+            'No relationships found. '
+            'A relationship says that one object depends on another or belongs with it.'
+        )
         fields = (
             'pk', 'id', 'source_type', 'source', 'label', 'type', 'target_type', 'target', 'status',
             'criticality', 'description', 'tags', 'created', 'last_updated',

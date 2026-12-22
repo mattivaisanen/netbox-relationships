@@ -679,7 +679,8 @@ class RuleScopePreviewView(ConditionalLoginRequiredMixin, View):
         from .scope import Scope
 
         source = request.GET.get('source_type', '')
-        content_type = ContentType.objects.filter(pk=source).first() if source.isdigit() else None
+        # Only types a rule can pick, as in the form and the REST API.
+        content_type = forms.linkable_types().filter(pk=source).first() if source.isdigit() else None
         model = content_type.model_class() if content_type is not None else None
         context = {'model': model}
         if model is not None:
@@ -697,8 +698,8 @@ class RuleScopePreviewView(ConditionalLoginRequiredMixin, View):
             error = rules.filter_error(model, text)
             scope = Scope(model, rows, None if error else rules.filtered(model, text))
             found = scope.queryset(model.objects.all())
-            if hasattr(found, 'restrict'):
-                found = found.restrict(request.user, 'view')
+            # A model without object permissions can't be checked, so nothing of it is shown.
+            found = found.restrict(request.user, 'view') if hasattr(found, 'restrict') else found.none()
             context.update({
                 'filter_error': error,
                 'count': found.count(),

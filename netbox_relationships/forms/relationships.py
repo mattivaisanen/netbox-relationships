@@ -35,9 +35,9 @@ class RelationshipForm(GenericObjectFormMixin, PrimaryModelForm):
     comments = CommentField()
 
     fieldsets = (
-        FieldSet('source', name=_('From (the object that needs)'), html_id='from'),
+        FieldSet('source', name=_('From (the dependent object)'), html_id='from'),
         FieldSet('type', 'impact', 'label', name=_('Relationship')),
-        FieldSet('target', name=_('To (the object that is needed)'), html_id='to'),
+        FieldSet('target', name=_('To (the required object)'), html_id='to'),
         FieldSet('group', 'group_min', name=_('Redundancy')),
         FieldSet('status', 'criticality', 'description', 'tags', name=_('Details')),
     )
@@ -59,7 +59,7 @@ class RelationshipBulkEditForm(PrimaryModelBulkEditForm):
     impact = forms.ChoiceField(label=_('Impact'), choices=add_blank_choice(ImpactChoices), required=False)
     label = forms.CharField(label=_('Label'), max_length=100, required=False)
     group = forms.CharField(label=_('Redundancy group'), max_length=50, required=False)
-    group_min = forms.IntegerField(label=_('Needs at least'), min_value=1, required=False)
+    group_min = forms.IntegerField(label=_('Minimum required'), min_value=1, required=False)
     description = forms.CharField(label=_('Description'), max_length=200, required=False)
 
     model = Relationship
@@ -82,16 +82,17 @@ class _ObjectByNameMixin:
         objects = access.viewable(content_type.model_class(), access.current_user())
         if pk:
             if not objects.filter(pk=pk).exists():
-                self.add_error(f'{end}_id', _('No such object.'))
+                self.add_error(f'{end}_id', _('This object does not exist.'))
             return
         if not name:
-            self.add_error(f'{end}_name', _('Give an ID or a name.'))
+            self.add_error(f'{end}_name', _('Enter an ID or a name.'))
             return
         try:
             data[f'{end}_id'] = objects.get(name=name).pk
         except (ObjectDoesNotExist, MultipleObjectsReturned, FieldError):
             # None, several, or a type without a name field (cables).
-            self.add_error(f'{end}_name', _('No single {type} named "{name}".').format(
+            self.add_error(f'{end}_name', _('There is no {type} with the name "{name}", or there is more '
+                                            'than one.').format(
                 type=objects.model._meta.verbose_name, name=name,
             ))
 
@@ -102,19 +103,20 @@ class RelationshipImportForm(_ObjectByNameMixin, PrimaryModelImportForm):
         help_text=_('Slug of the relationship type'),
     )
     source_type = CSVContentTypeField(
-        label=_('Source type'), queryset=linkable_types(), help_text=_('Such as dcim.device'),
+        label=_('Source type'), queryset=linkable_types(), help_text=_('For example, dcim.device'),
     )
     source_id = forms.IntegerField(label=_('Source ID'), required=False)
-    source_name = forms.CharField(label=_('Source name'), required=False, help_text=_('Used when no ID is given'))
+    source_name = forms.CharField(label=_('Source name'), required=False, help_text=_('Used when no ID is entered'))
     target_type = CSVContentTypeField(
-        label=_('Target type'), queryset=linkable_types(), help_text=_('Such as ipam.service'),
+        label=_('Target type'), queryset=linkable_types(), help_text=_('For example, ipam.service'),
     )
     target_id = forms.IntegerField(label=_('Target ID'), required=False)
-    target_name = forms.CharField(label=_('Target name'), required=False, help_text=_('Used when no ID is given'))
+    target_name = forms.CharField(label=_('Target name'), required=False, help_text=_('Used when no ID is entered'))
     status = CSVChoiceField(label=_('Status'), choices=StatusChoices, required=False)
     criticality = CSVChoiceField(label=_('Criticality'), choices=CriticalityChoices, required=False)
     impact = CSVChoiceField(label=_('Impact'), choices=ImpactChoices, required=False,
-                            help_text=_("hard, soft or none. Empty: the type's default"))
+                            help_text=_('hard, soft or none. Leave blank to use the default of the '
+                                        'relationship type'))
 
     class Meta:
         model = Relationship
@@ -139,7 +141,7 @@ class RelationshipFilterForm(PrimaryModelFilterSetForm):
     fieldsets = (
         FieldSet('q', 'filter_id', 'tag'),
         FieldSet('type_id', 'category', 'status', 'criticality', name=_('Relationship')),
-        FieldSet('source_type', 'target_type', name=_('Ends')),
+        FieldSet('source_type', 'target_type', name=_('Source and Target')),
     )
     type_id = DynamicModelMultipleChoiceField(
         label=_('Type'), queryset=RelationshipType.objects.all(), required=False,

@@ -7,7 +7,7 @@
 {% include 'netbox_relationships/inc/styles.html' %}
 {% if not object.enabled %}
   <div class="alert alert-warning" role="alert">
-    <i class="mdi mdi-pause-circle-outline"></i> {% trans "This rule is switched off: it makes no links." %}
+    <i class="mdi mdi-pause-circle-outline"></i> {% trans "This rule is disabled and creates no links." %}
   </div>
 {% endif %}
 <div class="row mb-3 nbrel-page">
@@ -29,14 +29,14 @@
         <tr><th scope="row">{% trans "Type" %}</th><td>{% badge object.type hex_color=object.type.color url=object.type.get_absolute_url %}</td></tr>
         <tr>
           <th scope="row">{% trans "Impact" %}</th>
-          <td>{{ object.effective_impact|title }}{% if not object.impact %} <span class="text-secondary small">({% trans "from the type" %})</span>{% endif %}</td>
+          <td>{{ object.effective_impact|title }}{% if not object.impact %} <span class="text-secondary small">({% trans "default of the relationship type" %})</span>{% endif %}</td>
         </tr>
         <tr><th scope="row">{% trans "Label" %}</th><td>{{ object.label|placeholder }}</td></tr>
         <tr>
           <th scope="row">{% trans "Redundancy group" %}</th>
-          <td>{% if object.group %}{{ object.group }} <span class="text-secondary small">({% blocktrans with n=object.group_min %}needs at least {{ n }}{% endblocktrans %})</span>{% else %}{{ ''|placeholder }}{% endif %}</td>
+          <td>{% if object.group %}{{ object.group }} <span class="text-secondary small">({% blocktrans with n=object.group_min %}at least {{ n }} required{% endblocktrans %})</span>{% else %}{{ ''|placeholder }}{% endif %}</td>
         </tr>
-        <tr><th scope="row">{% trans "Links made" %}</th><td>{{ link_count }}</td></tr>
+        <tr><th scope="row">{% trans "Links created" %}</th><td>{{ link_count }}</td></tr>
       </table>
     </div>
     {% include 'inc/panels/tags.html' %}
@@ -81,7 +81,7 @@
           <tr><th scope="row">{% trans "Filter" %}</th><td><span class="font-monospace nbrel-wrap">{{ object.source_filter }}</span></td></tr>
         {% endif %}
         {% if not scope_include and not scope_exclude and not object.source_filter %}
-          <tr><th scope="row">{% trans "Scope" %}</th><td><span class="text-secondary">{% trans "Every object of the type" %}</span></td></tr>
+          <tr><th scope="row">{% trans "Scope" %}</th><td><span class="text-secondary">{% trans "All objects of this type" %}</span></td></tr>
         {% endif %}
       </table>
       {% if matches %}

@@ -24,7 +24,8 @@ class ImpactView(PluginView):
             name = add_form.cleaned_data['name'].strip()
             match = self._find(request, content_type, name)
             if match is None:
-                messages.warning(request, _('No {type} named "{name}".').format(type=content_type.name, name=name))
+                messages.warning(request, _('There is no {type} with the name '
+                                            '"{name}".').format(type=content_type.name, name=name))
             elif (content_type.pk, match.pk) not in objects:
                 objects.append((content_type.pk, match.pk))
             add_form = forms.ImpactAddForm()

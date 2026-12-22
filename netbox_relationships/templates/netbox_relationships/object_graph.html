@@ -7,18 +7,18 @@
     <form class="nbr-toolbar d-flex flex-wrap gap-2 align-items-center mb-3" data-nbr-toolbar>
       <label class="form-label mb-0" for="nbr-depth">{% trans "Depth" %}</label>
       <select class="form-select form-select-sm w-auto" id="nbr-depth" name="depth">
-        {% for d in depth_choices %}<option value="{{ d }}"{% if d == default_depth %} selected{% endif %}>{{ d }} {% trans "hops" %}</option>{% endfor %}
+        {% for d in depth_choices %}<option value="{{ d }}"{% if d == default_depth %} selected{% endif %}>{{ d }} {% trans "steps" %}</option>{% endfor %}
       </select>
       <label class="form-label mb-0" for="nbr-direction">{% trans "Direction" %}</label>
       <select class="form-select form-select-sm w-auto" id="nbr-direction" name="direction">
         <option value="both">{% trans "Both" %}</option>
-        <option value="down">{% trans "What it needs" %}</option>
-        <option value="up">{% trans "What needs it" %}</option>
+        <option value="down">{% trans "Requires" %}</option>
+        <option value="up">{% trans "Required by" %}</option>
       </select>
       <label class="form-label mb-0" for="nbr-layout">{% trans "Layout" %}</label>
       <select class="form-select form-select-sm w-auto" id="nbr-layout" name="layout">
         <option value="layered">{% trans "Layered" %}</option>
-        <option value="force">{% trans "Force" %}</option>
+        <option value="force">{% trans "Organic" %}</option>
         <option value="concentric">{% trans "Concentric" %}</option>
       </select>
       <div class="form-check mb-0">
@@ -26,7 +26,7 @@
         <label class="form-check-label" for="nbr-derived">{% trans "Links from NetBox" %}</label>
       </div>
       <span class="flex-grow-1"></span>
-      <button type="button" class="btn btn-sm btn-outline-secondary" data-nbr-action="fit">{% trans "Fit" %}</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-nbr-action="fit">{% trans "Fit to Window" %}</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-nbr-action="png">PNG</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-nbr-action="json">JSON</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-nbr-action="mermaid">Mermaid</button>
@@ -36,8 +36,8 @@
          data-object="{{ object_key }}"
          data-impact-url="{% url 'plugins:netbox_relationships:impact' %}"
          data-empty="{% trans 'No relationships yet.' %}"
-         data-truncated="{% trans 'Too many objects: the graph was cut short. Lower the depth or switch off links from NetBox.' %}"
-         data-pending="{% trans 'Orange dashed links wait for approval and do not count in impact analysis.' %}"></div>
+         data-truncated="{% trans 'There are too many objects, so the graph is incomplete. Reduce the depth or hide the links from NetBox.' %}"
+         data-pending="{% trans 'Orange dashed links are waiting for approval and are not included in the impact analysis.' %}"></div>
     <div class="nbr-status small text-muted mt-2" id="nbr-status" role="status"></div>
     <div class="nbr-legend small text-muted mt-2">
       <span><span class="nbr-line nbr-line-manual"></span> {% trans "Manual" %}</span>
@@ -48,7 +48,7 @@
       <span><span class="nbr-swatch nbr-g-service"></span> {% trans "Service" %}</span>
       <span><span class="nbr-swatch nbr-g-vm"></span> {% trans "Virtual machine" %}</span>
       <span><span class="nbr-swatch nbr-g-device"></span> {% trans "Device" %}</span>
-      <span>{% trans "Click: highlight chain. Double-click: open." %}</span>
+      <span>{% trans "Click an object to highlight its chain. Double-click an object to open it." %}</span>
     </div>
   </div>
 </div>

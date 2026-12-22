@@ -123,7 +123,9 @@ class NetworkTierSerializer(NetBoxModelSerializer):
             return data  # a tier referred to by another object, not one being saved
         taken = roles_in_other_tiers(data.get('roles') or (), getattr(self.instance, 'pk', None))
         if taken:
-            raise serializers.ValidationError({'roles': f'Already in another tier: {", ".join(taken)}'})
+            raise serializers.ValidationError({'roles': (
+                f"These roles already belong to another tier: {', '.join(taken)}"
+            )})
         return data
 
 
@@ -146,10 +148,10 @@ class RuleTargetField(serializers.Field):
                 content_type = ContentType.objects.get_by_natural_key(app_label, model)
                 object_id = int(item['object_id'])
             except (KeyError, TypeError, ValueError, ContentType.DoesNotExist):
-                raise serializers.ValidationError(f'Not an object: {item!r}')
+                raise serializers.ValidationError(f'This is not an object: {item!r}')
             model_class = content_type.model_class()
             if model_class is None or not model_class.objects.filter(pk=object_id).exists():
-                raise serializers.ValidationError(f'No such object: {item!r}')
+                raise serializers.ValidationError(f'This object does not exist: {item!r}')
             found.append((content_type, object_id))
         # source='*': the value is merged into validated_data under this key.
         return {'targets': found}
@@ -212,7 +214,7 @@ class RelationshipRuleSerializer(NetBoxModelSerializer):
         for content_type, object_id, _exclude in data.get('scope') or ():
             label = f'{content_type.app_label}.{content_type.model}'
             if label not in kinds:
-                raise serializers.ValidationError({'scope': f'{label} can not scope a rule on this object type.'})
+                raise serializers.ValidationError({'scope': f'{label} cannot be used to select objects of this type.'})
         return data
 
     def _save_targets(self, rule, targets):

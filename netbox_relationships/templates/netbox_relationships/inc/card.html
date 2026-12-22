@@ -10,7 +10,7 @@
         </a>
       {% endif %}
       {% if can_add %}
-        <a href="{{ add_needs_url }}" class="btn btn-ghost-primary btn-sm" title="{% trans 'Add what this object needs' %}">
+        <a href="{{ add_needs_url }}" class="btn btn-ghost-primary btn-sm" title="{% trans 'Add the objects that this object requires' %}">
           <i class="mdi mdi-plus-thick" aria-hidden="true"></i> {% trans "Add" %}
         </a>
       {% endif %}
@@ -18,11 +18,11 @@
   </h2>
   <table class="table table-hover attr-table">
     <tr>
-      <th scope="row">{% trans "Needs" %}</th>
+      <th scope="row">{% trans "Requires" %}</th>
       <td>{% if tab_url %}<a href="{{ tab_url }}">{{ needs_count }}</a>{% else %}{{ needs_count }}{% endif %}</td>
     </tr>
     <tr>
-      <th scope="row">{% trans "Needed by" %}</th>
+      <th scope="row">{% trans "Required by" %}</th>
       <td>{% if tab_url %}<a href="{{ tab_url }}">{{ needed_by_count }}</a>{% else %}{{ needed_by_count }}{% endif %}</td>
     </tr>
     <tr>
@@ -31,7 +31,7 @@
     </tr>
     {% if through_count %}
       <tr>
-        <th scope="row">{% trans "Links through here" %}</th>
+        <th scope="row">{% trans "Links through this object" %}</th>
         <td>{% if tab_url %}<a href="{{ tab_url }}">{{ through_count }}</a>{% else %}{{ through_count }}{% endif %}</td>
       </tr>
     {% endif %}

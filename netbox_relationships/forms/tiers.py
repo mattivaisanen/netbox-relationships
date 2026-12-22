@@ -23,7 +23,8 @@ class _OneTierPerRoleMixin:
         super().clean()
         taken = roles_in_other_tiers(self.cleaned_data.get('roles') or (), self.instance.pk)
         if taken:
-            self.add_error('roles', _('Already in another tier: {list}').format(list=', '.join(taken)))
+            self.add_error('roles', _('These roles already belong to another tier: '
+                                      '{list}').format(list=', '.join(taken)))
         return self.cleaned_data
 
 
@@ -47,7 +48,7 @@ class NetworkTierForm(_OneTierPerRoleMixin, OrganizationalModelForm):
             'roles__name', 'name').distinct()
         taken = [(role, tier) for role, tier in taken if role in {r.name for r in roles}]
         if taken:
-            raise forms.ValidationError({'roles': _('Already in another tier: {list}').format(
+            raise forms.ValidationError({'roles': _('These roles already belong to another tier: {list}').format(
                 list=', '.join(f'{role} ({tier})' for role, tier in taken))})
         return self.cleaned_data
 
@@ -56,7 +57,7 @@ class NetworkTierImportForm(_OneTierPerRoleMixin, OrganizationalModelImportForm)
     slug = SlugField()
     roles = CSVModelMultipleChoiceField(
         label=_('Device roles'), queryset=DeviceRole.objects.all(), to_field_name='slug', required=False,
-        help_text=_('Role slugs, comma separated'),
+        help_text=_('Role slugs separated by commas'),
     )
 
     class Meta:

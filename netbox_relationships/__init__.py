@@ -10,8 +10,8 @@ class NetBoxRelationshipsConfig(PluginConfig):
     name = 'netbox_relationships'
     verbose_name = 'Relationships'
     description = (
-        'Typed relationships between any NetBox objects, links NetBox already knows, '
-        'a dependency graph, impact analysis and a layered service map.'
+        'Document how NetBox objects depend on each other. Uses manual relationships and links from existing '
+        'NetBox data. Includes a dependency graph, impact analysis and a service map.'
     )
     version = '0.4.0'
     author = 'Matti'

@@ -34,6 +34,11 @@ Changed:
 - The dependency graph uses NetBox's colors for links worked out from
   NetBox data. Colors picked on a relationship type stay as they are.
 - An empty list of relationships says what a relationship is for.
+- All texts are reviewed and use clear, standard English. *Gaps* is now
+  *Missing Information*, *Kind* is *Type*, and *Needs* and *Needed by* are
+  *Requires* and *Required by*. Stored values, settings and API fields keep
+  their names; column headings in exports and label texts in the API follow
+  the new texts.
 
 Fixed:
 

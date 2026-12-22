@@ -1,20 +1,20 @@
 {% load i18n %}
 {# "Path to the top": what this object stands on, and what it can't lose. #}
 <div class="card">
-  <h2 class="card-header" title="{% trans "Everything this object stands on, and what it can't lose" %}">{% trans "Path to the Top" %}</h2>
+  <h2 class="card-header" title="{% trans "All objects that this object depends on, and which of them have no redundancy" %}">{% trans "Path to the Top" %}</h2>
   <table class="table table-hover attr-table nbrel-attrs">
     <tr>
-      <th scope="row">{% trans "Single points" %}</th>
+      <th scope="row">{% trans "Single points of failure" %}</th>
       <td>
         {% for node in paths.single_points %}{% if node.url %}<a href="{{ node.url }}">{{ node.label }}</a>{% else %}{{ node.label }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-secondary">{% trans "None" %}</span>{% endfor %}
-        {% if paths.single_points %}<div class="small text-secondary">{% trans "Losing any one of these takes this object down." %}</div>{% endif %}
+        {% if paths.single_points %}<div class="small text-secondary">{% trans "If one of these objects fails, this object also fails." %}</div>{% endif %}
       </td>
     </tr>
     <tr>
       <th scope="row">{% trans "Redundant" %}</th>
       <td>
         {% for node in paths.spares %}{% if node.url %}<a href="{{ node.url }}">{{ node.label }}</a>{% else %}{{ node.label }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-secondary">{% trans "None" %}</span>{% endfor %}
-        {% if paths.spares %}<div class="small text-secondary">{% trans "Losing one of these leaves this object working, but at risk." %}</div>{% endif %}
+        {% if paths.spares %}<div class="small text-secondary">{% trans "If one of these objects fails, this object still works, but it is at risk." %}</div>{% endif %}
       </td>
     </tr>
     {% if paths.shared_cabling %}
@@ -22,7 +22,7 @@
         <th scope="row">{% trans "Shared cabling" %}</th>
         <td>
           {% for node in paths.shared_cabling %}{% if node.url %}<a href="{{ node.url }}">{{ node.label }}</a>{% else %}{{ node.label }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
-          <div class="small text-secondary">{% trans "Every redundant link runs through these." %}</div>
+          <div class="small text-secondary">{% trans "All redundant links go through these objects." %}</div>
         </td>
       </tr>
     {% endif %}
@@ -35,8 +35,8 @@
           {% for node in chain %}<i class="mdi mdi-chevron-right text-secondary" aria-hidden="true"></i>{% if node.url %}<a href="{{ node.url }}">{{ node.label }}</a>{% else %}<span class="text-secondary">{{ node.label }}</span>{% endif %}{% endfor %}
         </td></tr>
       {% endfor %}
-      {% if paths.more %}<tr><td class="text-secondary">{% blocktrans with n=paths.more %}And {{ n }} more chains.{% endblocktrans %}</td></tr>{% endif %}
+      {% if paths.more %}<tr><td class="text-secondary">{% blocktrans with n=paths.more %}and {{ n }} more chains.{% endblocktrans %}</td></tr>{% endif %}
     </table>
   {% endif %}
-  {% if paths.truncated %}<div class="card-body text-warning small">{% trans "Cut short: more objects than the max_nodes setting allows." %}</div>{% endif %}
+  {% if paths.truncated %}<div class="card-body text-warning small">{% trans "This list is incomplete because there are more objects than the max_nodes setting allows." %}</div>{% endif %}
 </div>

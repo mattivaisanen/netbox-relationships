@@ -8,7 +8,7 @@
     <div class="btn-list">
       <form method="post" action="{% url 'plugins:netbox_relationships:rebuild_index' %}" class="d-inline">
         {% csrf_token %}
-        <button type="submit" class="btn btn-outline-secondary" title="{% trans 'Work out every link from NetBox data again, in the background. Runs nightly by itself.' %}">
+        <button type="submit" class="btn btn-outline-secondary" title="{% trans 'Update all links from NetBox data in the background. This also runs automatically every night.' %}">
           <i class="mdi mdi-refresh" aria-hidden="true"></i> {% trans "Rebuild Now" %}
         </button>
       </form>
@@ -24,14 +24,14 @@
       <div class="col-12 col-md-3">
         <label class="form-label" for="nbrel-origin">{% trans "Origin" %}</label>
         <select class="form-select" id="nbrel-origin" name="origin">
-          <option value="">{% trans "Any Origin" %} ({{ total }})</option>
+          <option value="">{% trans "All Origins" %} ({{ total }})</option>
           {% for value, label, n in origins %}<option value="{{ value }}"{% if origin == value %} selected{% endif %}>{{ label }} ({{ n }})</option>{% endfor %}
         </select>
       </div>
       <div class="col-12 col-md-3">
         <label class="form-label" for="nbrel-impact">{% trans "Impact" %}</label>
         <select class="form-select" id="nbrel-impact" name="impact">
-          <option value="">{% trans "Any Impact" %}</option>
+          <option value="">{% trans "All Impacts" %}</option>
           <option value="hard"{% if impact == 'hard' %} selected{% endif %}>{% trans "Hard" %}</option>
           <option value="soft"{% if impact == 'soft' %} selected{% endif %}>{% trans "Soft" %}</option>
           <option value="none"{% if impact == 'none' %} selected{% endif %}>{% trans "None" %}</option>
@@ -45,7 +45,7 @@
   </div>
 </form>
 <div class="card nbrel-page">
-  <h2 class="card-header" title="{% trans 'Every link: added by hand, by rules, and worked out from NetBox data' %}">
+  <h2 class="card-header" title="{% trans 'All links: created manually, created by rules, and found in NetBox data' %}">
     {% trans "Links" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ page.paginator.count }}</span>
   </h2>
   <div class="table-responsive">
@@ -60,13 +60,13 @@
             <td>{% if link.source.url %}<a href="{{ link.source.url }}">{{ link.source.label }}</a>{% else %}<span class="text-secondary">{{ link.source.label }}</span>{% endif %} <span class="small text-secondary">{{ link.source.kind }}</span></td>
             <td>{{ link.label }}{% if link.link_count > 1 %} <span class="badge text-bg-secondary nbrel-count">&times;{{ link.link_count }}</span>{% endif %}{% if link.note %}<div class="nbrel-hops">{{ link.note }}</div>{% endif %}</td>
             <td>{% if link.target.url %}<a href="{{ link.target.url }}">{{ link.target.label }}</a>{% else %}<span class="text-secondary">{{ link.target.label }}</span>{% endif %} <span class="small text-secondary">{{ link.target.kind }}</span></td>
-            <td><span class="badge text-bg-{{ link.impact.1 }}">{{ link.impact.0 }}</span>{% if link.group %} <span class="badge text-bg-secondary" title="{% blocktrans with n=link.group_min %}Redundancy group: needs at least {{ n }}{% endblocktrans %}"><i class="mdi mdi-shield-half-full" aria-hidden="true"></i> {{ link.group }}</span>{% endif %}</td>
+            <td><span class="badge text-bg-{{ link.impact.1 }}">{{ link.impact.0 }}</span>{% if link.group %} <span class="badge text-bg-secondary" title="{% blocktrans with n=link.group_min %}Redundancy group: at least {{ n }} required{% endblocktrans %}"><i class="mdi mdi-shield-half-full" aria-hidden="true"></i> {{ link.group }}</span>{% endif %}</td>
             <td class="text-secondary">{% if link.manual %}<a href="{% url 'plugins:netbox_relationships:relationship' pk=link.relationship_id %}">{{ link.origin }}</a>{% else %}{{ link.origin }}{% endif %}</td>
           </tr>
         {% empty %}
           <tr><td colspan="5" class="text-muted">
             {% trans "No links yet." %}
-            {% if can_rebuild %}{% trans "If NetBox already has cables, clusters or virtual chassis, use Rebuild now." %}{% endif %}
+            {% if can_rebuild %}{% trans "If NetBox already has cables, clusters or virtual chassis, click Rebuild Now." %}{% endif %}
           </td></tr>
         {% endfor %}
       </tbody>

@@ -27,7 +27,7 @@ class RebuildRelationshipIndexJob(_IndexJob):
         from .edges import rebuild
         counts = rebuild()
         summary = ', '.join(f'{k}={v}' for k, v in sorted(counts.items())) or 'none'
-        self.logger.info(f'Edges by origin: {summary}')
+        self.logger.info(f'Links by origin: {summary}')
 
 
 class RefreshNetworkJob(_IndexJob):

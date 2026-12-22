@@ -1,8 +1,8 @@
 {% load i18n %}
 {# Links whose cable path runs through this object: what breaks if this cable, port or panel fails. #}
 <div class="card">
-  <h2 class="card-header" title="{% trans 'Links whose cable path runs through this object' %}">
-    {% trans "Links Through Here" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ rows|length }}</span>
+  <h2 class="card-header" title="{% trans 'Links with a cable path through this object' %}">
+    {% trans "Links Through This Object" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ rows|length }}</span>
   </h2>
   <table class="table table-hover nbrel-links">
     {% for row in rows %}

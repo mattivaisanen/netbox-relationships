@@ -27,14 +27,14 @@
     <div class="row g-3 mb-3">
       <div class="col-md-4">{% render_field form.target_type %}</div>
       <div class="col-md-8">
-        {% if target_ct %}{% render_field form.targets %}{% else %}<p class="text-muted mt-4">{% trans "Pick an object type first." %}</p>{% endif %}
+        {% if target_ct %}{% render_field form.targets %}{% else %}<p class="text-muted mt-4">{% trans "Select an object type first." %}</p>{% endif %}
       </div>
     </div>
 
     <div class="row g-3 mb-3">
       <div class="col-md-4">{% render_field form.type %}</div>
       <div class="col-md-8">
-        <div class="form-label">{% trans "If what is needed fails, what needs it…" %}</div>
+        <div class="form-label">{% trans "If the required object fails, the dependent object…" %}</div>
         {% for radio in form.impact %}
           <div class="form-check form-check-inline">
             <input type="radio" class="form-check-input" name="impact" id="{{ radio.id_for_label }}" value="{{ radio.data.value }}"{% if radio.data.selected %} checked{% endif %}>

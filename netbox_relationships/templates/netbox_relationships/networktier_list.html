@@ -3,7 +3,7 @@
 
 {% block content %}
   <div class="alert alert-info" role="alert">
-    <div>{% blocktrans %}Tiers are optional. Without them, link direction comes from gateways: each device points toward the device that holds its prefix gateway. Add tiers only to override that, by ordering device roles from the top of the network (level 1) down. Devices in the same tier are peers. While any tier exists here, the <code>network_tiers</code> setting is not used.{% endblocktrans %}</div>
+    <div>{% blocktrans %}Network tiers are optional. Without them, the direction of links comes from the gateways: each device points to the device that has the gateway of its prefix. Add tiers only if you want to change this. Tiers order device roles from the top of the network (level 1) downward. Devices in the same tier are peers. If any tiers exist, the <code>network_tiers</code> setting is not used.{% endblocktrans %}</div>
   </div>
   {{ block.super }}
 {% endblock %}

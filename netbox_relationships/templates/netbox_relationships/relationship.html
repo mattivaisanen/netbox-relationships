@@ -13,7 +13,7 @@
       <h2 class="card-header">{% trans "Relationship" %}</h2>
       <table class="table table-hover attr-table nbrel-attrs">
         <tr>
-          <th scope="row">{% trans "Reads" %}</th>
+          <th scope="row">{% trans "Statement" %}</th>
           <td>
             {% if hide_source %}{% trans "Hidden object" %}{% else %}{{ object.source|linkify|placeholder }}{% endif %} {{ object.type.forward_label }} {% if hide_target %}{% trans "Hidden object" %}{% else %}{{ object.target|linkify|placeholder }}{% endif %}
             <div class="small text-secondary">{% if hide_target %}{% trans "Hidden object" %}{% else %}{{ object.target|placeholder }}{% endif %} {{ object.type.reverse_label }} {% if hide_source %}{% trans "Hidden object" %}{% else %}{{ object.source|placeholder }}{% endif %}</div>
@@ -26,7 +26,7 @@
         <tr><th scope="row">{% trans "Criticality" %}</th><td>{% badge object.get_criticality_display bg_color=object.get_criticality_color %}</td></tr>
         <tr><th scope="row">{% trans "Impact on failure" %}</th><td>{% badge object.get_effective_impact_display bg_color=object.get_effective_impact_color %}</td></tr>
         <tr><th scope="row">{% trans "Label" %}</th><td>{{ object.label|placeholder }}</td></tr>
-        <tr><th scope="row">{% trans "Redundancy group" %}</th><td>{% if object.group %}{{ object.group }} <span class="small text-secondary">({% blocktrans with n=object.group_min %}needs at least {{ n }}{% endblocktrans %})</span>{% else %}{{ ''|placeholder }}{% endif %}</td></tr>
+        <tr><th scope="row">{% trans "Redundancy group" %}</th><td>{% if object.group %}{{ object.group }} <span class="small text-secondary">({% blocktrans with n=object.group_min %}at least {{ n }} required{% endblocktrans %})</span>{% else %}{{ ''|placeholder }}{% endif %}</td></tr>
         <tr><th scope="row">{% trans "Reason" %}</th><td>{{ object.description|placeholder }}</td></tr>
       </table>
     </div>

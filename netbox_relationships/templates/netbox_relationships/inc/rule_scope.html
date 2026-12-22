@@ -18,24 +18,24 @@ place; the Result reloads whenever a field changes or a row goes.
               {% include 'netbox_relationships/inc/rule_scope_row.html' with exclude=row.exclude label=row.label picker=row.picker kind_groups=row.kind_groups %}
             {% endfor %}
           </div>
-          {% if form.kept_scope %}<div class="card-body text-secondary">{% blocktrans count n=form.kept_scope|length %}{{ n }} more object is hidden from you and is kept.{% plural %}{{ n }} more objects are hidden from you and are kept.{% endblocktrans %}</div>{% endif %}
+          {% if form.kept_scope %}<div class="card-body text-secondary">{% blocktrans count n=form.kept_scope|length %}{{ n }} more object is kept. You do not have permission to view it.{% plural %}{{ n }} more objects are kept. You do not have permission to view them.{% endblocktrans %}</div>{% endif %}
           <div class="card-footer d-flex align-items-center gap-3">
             <button type="button" class="btn btn-primary flex-shrink-0"
                     hx-get="{% url 'plugins:netbox_relationships:rule_scope_row' %}" hx-include="#id_source_type"
                     hx-target="#nbrel_scope_rows" hx-swap="beforeend">
               <i class="mdi mdi-plus-thick"></i> {% trans "Add" %}
             </button>
-            <span class="form-text m-0">{% trans "Several objects in one row: any of them. Different kinds: all of them. Exclude rows always win. No rows: every object of the type." %}</span>
+            <span class="form-text m-0">{% trans "If a row has several objects, one of them must match. If rows have different types, all of them must match. Exclude rows are applied last. Without rows, the rule applies to all objects of this type." %}</span>
           </div>
         </div>
         <div id="nbrel_scope_result"
              hx-get="{% url 'plugins:netbox_relationships:rule_scope_preview' %}"
              hx-trigger="load, change from:#form_fields delay:300ms, nbrelScope from:body delay:100ms"
              hx-include="#form_fields" hx-swap="innerHTML">
-          <div class="card"><div class="card-body text-secondary">{% trans "Working it out..." %}</div></div>
+          <div class="card"><div class="card-body text-secondary">{% trans "Loading…" %}</div></div>
         </div>
       {% else %}
-        <div class="form-text">{% trans "Choose an object type first." %}</div>
+        <div class="form-text">{% trans "Select an object type first." %}</div>
       {% endif %}
     </div>
   </div>

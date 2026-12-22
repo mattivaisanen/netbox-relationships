@@ -33,7 +33,7 @@ Use it to answer two questions:
 - **Impact analysis**, a **service map** and a **dependency graph**.
 - **On object pages**: a Relationships card and tab, a graph and an Impact
   button.
-- **Gaps**: a list of what keeps links from being worked out.
+- **Missing Information**: a list of what keeps links from being worked out.
 - **REST API** for everything, graph and impact results included.
 
 Everything follows NetBox's permissions: relationships a user may not view

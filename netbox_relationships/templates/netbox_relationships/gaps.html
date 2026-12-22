@@ -1,19 +1,19 @@
 {% extends 'generic/_base.html' %}
 {% load i18n helpers %}
 
-{% block title %}{% trans "Gaps" %}{% endblock %}
+{% block title %}{% trans "Missing Information" %}{% endblock %}
 
 {% block content %}
 {% include 'netbox_relationships/inc/styles.html' %}
 <div class="row mb-3 nbrel-page">
   <div class="col col-md-6">
     <div class="card">
-      <h2 class="card-header" title="{% trans 'Enabled interfaces whose cable path ends before another interface' %}">
-        {% trans "Cable Paths That Stop Early" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ paths_total }}</span>
+      <h2 class="card-header" title="{% trans 'Enabled interfaces with a cable path that ends before it reaches another interface' %}">
+        {% trans "Incomplete Cable Paths" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ paths_total }}</span>
       </h2>
       {% if paths %}
         <table class="table table-hover nbrel-links">
-          <thead><tr><th>{% trans "Interface" %}</th><th>{% trans "Stops at" %}</th></tr></thead>
+          <thead><tr><th>{% trans "Interface" %}</th><th>{% trans "Ends at" %}</th></tr></thead>
           {% for row in paths %}
             <tr>
               <td>{{ row.interface.device|linkify }} <span class="text-secondary">&rsaquo;</span> {{ row.interface|linkify }}</td>
@@ -29,7 +29,7 @@
   </div>
   <div class="col col-md-6">
     <div class="card">
-      <h2 class="card-header" title="{% trans 'Prefixes with addresses on interfaces but no gateway address' %}">
+      <h2 class="card-header" title="{% trans 'Prefixes with IP addresses on interfaces, but without a gateway address' %}">
         {% trans "Prefixes Without a Gateway" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ prefixes_total }}</span>
       </h2>
       {% if prefixes %}
@@ -43,15 +43,15 @@
           {% endfor %}
         </table>
         <div class="card-footer small text-secondary">
-          {% blocktrans with tag=gateway_tag %}Tag each prefix's gateway address with "{{ tag }}", or give it an FHRP group or a VIP role.{% endblocktrans %}
+          {% blocktrans with tag=gateway_tag %}Add the tag "{{ tag }}" to the gateway address of each prefix, or use an FHRP group or a VIP role for the address.{% endblocktrans %}
         </div>
       {% else %}
         <div class="card-body text-muted">{% trans "None" %}</div>
       {% endif %}
     </div>
     <div class="card">
-      <h2 class="card-header" title="{% trans 'Devices whose network links could not be given a direction' %}">
-        {% trans "Devices Without a Direction" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ devices_total }}</span>
+      <h2 class="card-header" title="{% trans 'Devices with network links that have no known direction' %}">
+        {% trans "Devices Without a Link Direction" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ devices_total }}</span>
       </h2>
       {% if devices %}
         <table class="table table-hover">
@@ -60,7 +60,7 @@
           {% endfor %}
         </table>
         <div class="card-footer small text-secondary">
-          {% trans "No gateway or circuit is reachable over their cables. Mark a gateway in their part of the network, cable them to it, or set network tiers." %}
+          {% trans "These devices have no cable path to a gateway or a circuit. Add a gateway to their part of the network, connect them to it with cables, or set network tiers." %}
         </div>
       {% else %}
         <div class="card-body text-muted">{% trans "None" %}</div>

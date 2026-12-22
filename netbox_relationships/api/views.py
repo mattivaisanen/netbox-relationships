@@ -54,10 +54,10 @@ def _objects(values):
     for value in values:
         parsed = graph.parse_key(value)
         if parsed is None:
-            raise ValidationError({'object': f'Not an object reference: {value!r}. Use "dcim.device:42".'})
+            raise ValidationError({'object': f'This is not a reference to an object: {value!r}. Use "dcim.device:42".'})
         found.append(parsed)
     if not found:
-        raise ValidationError({'object': 'Give at least one object.'})
+        raise ValidationError({'object': 'Enter at least one object.'})
     return found
 
 
@@ -67,7 +67,7 @@ class _AnalysisView(APIView):
     def check_permissions(self, request):
         super().check_permissions(request)
         if not request.user.has_perm(PERMISSION):
-            raise PermissionDenied('Viewing relationships is not permitted.')
+            raise PermissionDenied('You do not have permission to view relationships.')
 
 
 class GraphView(_AnalysisView):

@@ -93,9 +93,9 @@ class AddCommonTypesView(PluginView):
             if not allowed:
                 transaction.set_rollback(True)
         if not allowed:
-            messages.error(request, _('Your permissions do not allow adding these relationship types.'))
+            messages.error(request, _('You do not have permission to add these relationship types.'))
         elif added:
             messages.success(request, _('Added: {names}').format(names=', '.join(str(rtype) for rtype in added)))
         else:
-            messages.info(request, _('All common types are already there.'))
+            messages.info(request, _('All common types already exist.'))
         return redirect('plugins:netbox_relationships:relationshiptype_list')

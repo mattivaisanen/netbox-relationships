@@ -24,9 +24,9 @@ def relationship_errors(rel):
 
     source, target = rel.source, rel.target
     if source is None:
-        errors['source_id'] = _('No such object.')
+        errors['source_id'] = _('This object does not exist.')
     if target is None:
-        errors['target_id'] = _('No such object.')
+        errors['target_id'] = _('This object does not exist.')
     if errors:
         return errors
 
@@ -36,10 +36,10 @@ def relationship_errors(rel):
 
     allowed = set(rtype.source_types.values_list('pk', flat=True))
     if allowed and rel.source_type_id not in allowed:
-        errors['source_type'] = _('"{type}" does not allow this kind of source.').format(type=rtype)
+        errors['source_type'] = _('"{type}" does not allow this type of source.').format(type=rtype)
     allowed = set(rtype.target_types.values_list('pk', flat=True))
     if allowed and rel.target_type_id not in allowed:
-        errors['target_type'] = _('"{type}" does not allow this kind of target.').format(type=rtype)
+        errors['target_type'] = _('"{type}" does not allow this type of target.').format(type=rtype)
 
     if rtype.require_description and not rel.description:
         errors['description'] = _('"{type}" requires a reason.').format(type=rtype)
@@ -51,7 +51,7 @@ def relationship_errors(rel):
         source_type=rel.target_type_id, source_id=rel.target_id,
         target_type=rel.source_type_id, target_id=rel.source_id,
     ).exists():
-        errors['target_id'] = _('This relationship already exists the other way round.')
+        errors['target_id'] = _('This relationship already exists in the opposite direction.')
 
     one_target = rtype.cardinality in (CardinalityChoices.MANY_TO_ONE, CardinalityChoices.ONE_TO_ONE)
     one_source = rtype.cardinality in (CardinalityChoices.ONE_TO_MANY, CardinalityChoices.ONE_TO_ONE)

@@ -6,19 +6,19 @@
 {% if refreshing %}
   <div class="alert alert-info d-flex align-items-center gap-2" role="status">
     <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-    {% trans "Updating relationships after recent changes. This page shows the last finished state; reload in a moment." %}
+    {% trans "The relationships are being updated after recent changes. This page shows the previous status. Reload the page in a moment." %}
   </div>
 {% endif %}
 {% if paths.shared_cabling %}
   <div class="alert alert-warning" role="alert">
     <i class="mdi mdi-alert" aria-hidden="true"></i>
-    {% trans "Redundancy shares cabling: every redundant link runs through the same cables, ports or panels. They are listed under Path to the top." %}
+    {% trans "The redundant links are not fully independent, because all of them go through the same cables, ports or panels. These are listed under Path to the Top." %}
   </div>
 {% endif %}
 <div class="row mb-3 nbrel-page">
   <div class="col col-md-6">
-    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Needs") rows=rows.needs groups=groups.needs group_id='nbrel-needs' direction='needs' help=_("What this object needs to work") %}
-    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Needed by") rows=rows.needed_by groups=groups.needed_by group_id='nbrel-needed-by' direction='needed_by' help=_("What stops or weakens if this object fails") %}
+    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Requires") rows=rows.needs groups=groups.needs group_id='nbrel-needs' direction='needs' help=_("What this object needs to work") %}
+    {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Required by") rows=rows.needed_by groups=groups.needed_by group_id='nbrel-needed-by' direction='needed_by' help=_("What stops or weakens if this object fails") %}
     {% include 'netbox_relationships/inc/edge_rows.html' with title=_("Other links") rows=rows.other groups=groups.other group_id='nbrel-other' help=_("Connections and notes that carry no impact") %}
   </div>
   <div class="col col-md-6">

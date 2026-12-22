@@ -5,7 +5,7 @@ from rest_framework.views import APIView
 from netbox.api.authentication import IsAuthenticatedOrLoginNotRequired
 from netbox.api.viewsets import NetBoxModelViewSet
 
-from .. import filtersets, graph, impact
+from .. import access, filtersets, graph, impact
 from ..models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType
 from . import serializers
 
@@ -22,6 +22,12 @@ class RelationshipViewSet(NetBoxModelViewSet):
     queryset = Relationship.objects.select_related('type', 'source_type', 'target_type').prefetch_related('tags')
     serializer_class = serializers.RelationshipSerializer
     filterset_class = filtersets.RelationshipFilterSet
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        # Look up what the user may view for the whole page at once.
+        access.visible_keys(self.request.user, access.ends_of(page or ()))
+        return page
 
 
 class LogicalServiceViewSet(NetBoxModelViewSet):
@@ -79,7 +85,7 @@ class GraphView(_AnalysisView):
         filters = graph.Filters(
             derived=request.query_params.get('derived', 'true').lower() != 'false',
             statuses=request.query_params.getlist('status') or None,
-            rtypes=[int(v) for v in request.query_params.getlist('type') if v.isdigit()] or None,
+            rtypes=[int(v) for v in request.query_params.getlist('type') if v.isdecimal()] or None,
         )
         return Response(graph.build(
             request.user, _objects(request.query_params.getlist('object')),

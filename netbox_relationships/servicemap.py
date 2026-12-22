@@ -38,7 +38,7 @@ def build(user, service=None, states=None):
     ct = ContentType.objects.get_for_model(LogicalService)
     roots = {(ct.pk, pk) for pk in services.values_list('pk', flat=True)}
     hops, _edges, truncated = walk(
-        roots, DOWN, int(settings.get('max_depth')), Filters(), int(settings.get('max_nodes')),
+        roots, DOWN, settings.get('max_depth'), Filters(user=user), settings.get('max_nodes'),
     )
     nodes = resolve(user, hops)
     for node_id, node in nodes.items():

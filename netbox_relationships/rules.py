@@ -22,6 +22,7 @@ from django.db import transaction
 from django.http import QueryDict
 from django.utils.translation import gettext as _
 
+from netbox.context import current_request
 from netbox.registry import registry
 
 from .choices import RuleDirectionChoices
@@ -181,7 +182,19 @@ def rebuild_rows():
     return rows
 
 
-def rule_types():
-    """The content type pks that some rule picks objects of (for signals)."""
-    from .models import RelationshipRule
-    return set(RelationshipRule.objects.values_list('source_type_id', flat=True))
+def log_new_rule(rule):
+    """
+    A new rule is logged before its targets and scope rows can be saved: add
+    them to that log entry. (An edit saves them first, so it needs nothing.)
+    """
+    from core.models import ObjectChange
+
+    request = current_request.get()
+    if request is None:
+        return
+    entry = ObjectChange.objects.filter(
+        changed_object_type=ContentType.objects.get_for_model(rule), changed_object_id=rule.pk, request_id=request.id,
+    ).first()
+    if entry is not None:
+        entry.postchange_data = rule.serialize_object()
+        entry.save()

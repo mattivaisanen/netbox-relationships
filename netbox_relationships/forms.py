@@ -1,8 +1,9 @@
 from django import forms
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import FieldError, MultipleObjectsReturned, ObjectDoesNotExist
 from django.db.models import Count, Q
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import ngettext
 
 from core.models import ObjectType
 from dcim.models import Device, DeviceRole
@@ -39,6 +40,7 @@ from utilities.forms.rendering import FieldSet
 from utilities.forms.utils import get_field_value
 from utilities.forms.widgets import BulkEditNullBooleanSelect, HTMXSelect
 
+from . import access
 from .choices import (
     CardinalityChoices,
     CategoryChoices,
@@ -49,7 +51,9 @@ from .choices import (
     StatusChoices,
 )
 from .models import LogicalService, NetworkTier, Relationship, RelationshipRule, RelationshipType, RuleScope, RuleTarget
+from .rules import log_new_rule
 from .scope import criteria_for, kinds_for
+from .validation import roles_in_other_tiers
 
 
 def linkable_types():
@@ -206,19 +210,20 @@ class _ObjectByNameMixin:
         pk, name = data.get(f'{end}_id'), data.get(f'{end}_name')
         if content_type is None:
             return
-        model = content_type.model_class()
+        objects = access.viewable(content_type.model_class(), access.current_user())
         if pk:
-            if not model.objects.filter(pk=pk).exists():
+            if not objects.filter(pk=pk).exists():
                 self.add_error(f'{end}_id', _('No such object.'))
             return
         if not name:
             self.add_error(f'{end}_name', _('Give an ID or a name.'))
             return
         try:
-            data[f'{end}_id'] = model.objects.get(name=name).pk
-        except (ObjectDoesNotExist, model.MultipleObjectsReturned, Exception):
+            data[f'{end}_id'] = objects.get(name=name).pk
+        except (ObjectDoesNotExist, MultipleObjectsReturned, FieldError):
+            # None, several, or a type without a name field (cables).
             self.add_error(f'{end}_name', _('No single {type} named "{name}".').format(
-                type=model._meta.verbose_name, name=name,
+                type=objects.model._meta.verbose_name, name=name,
             ))
 
 
@@ -228,12 +233,12 @@ class RelationshipImportForm(_ObjectByNameMixin, PrimaryModelImportForm):
         help_text=_('Slug of the relationship type'),
     )
     source_type = CSVContentTypeField(
-        label=_('Source type'), queryset=ContentType.objects.all(), help_text=_('Such as dcim.device'),
+        label=_('Source type'), queryset=linkable_types(), help_text=_('Such as dcim.device'),
     )
     source_id = forms.IntegerField(label=_('Source ID'), required=False)
     source_name = forms.CharField(label=_('Source name'), required=False, help_text=_('Used when no ID is given'))
     target_type = CSVContentTypeField(
-        label=_('Target type'), queryset=ContentType.objects.all(), help_text=_('Such as ipam.service'),
+        label=_('Target type'), queryset=linkable_types(), help_text=_('Such as ipam.service'),
     )
     target_id = forms.IntegerField(label=_('Target ID'), required=False)
     target_name = forms.CharField(label=_('Target name'), required=False, help_text=_('Used when no ID is given'))
@@ -485,7 +490,18 @@ class RelationshipAddManyForm(forms.Form):
 # Network tiers
 #
 
-class NetworkTierForm(OrganizationalModelForm):
+class _OneTierPerRoleMixin:
+    """Refuses device roles that are already in another tier."""
+
+    def clean(self):
+        super().clean()
+        taken = roles_in_other_tiers(self.cleaned_data.get('roles') or (), self.instance.pk)
+        if taken:
+            self.add_error('roles', _('Already in another tier: {list}').format(list=', '.join(taken)))
+        return self.cleaned_data
+
+
+class NetworkTierForm(_OneTierPerRoleMixin, OrganizationalModelForm):
     slug = SlugField()
     roles = DynamicModelMultipleChoiceField(label=_('Device roles'), queryset=DeviceRole.objects.all(), required=False)
 
@@ -510,7 +526,7 @@ class NetworkTierForm(OrganizationalModelForm):
         return self.cleaned_data
 
 
-class NetworkTierImportForm(OrganizationalModelImportForm):
+class NetworkTierImportForm(_OneTierPerRoleMixin, OrganizationalModelImportForm):
     slug = SlugField()
     roles = CSVModelMultipleChoiceField(
         label=_('Device roles'), queryset=DeviceRole.objects.all(), to_field_name='slug', required=False,
@@ -531,6 +547,11 @@ class NetworkTierFilterForm(OrganizationalModelFilterSetForm):
 #
 # Relationship rules
 #
+
+def linkable_type(value):
+    """The linkable content type with this pk (from a form or an address), or None."""
+    return linkable_types().filter(pk=value).first() if str(value).isdecimal() else None
+
 
 def filterable_types():
     """Linkable object types that NetBox can filter (they have a filter set)."""
@@ -635,6 +656,8 @@ class RelationshipRuleForm(PrimaryModelForm):
         label=_('Target type'), queryset=ContentType.objects.none(), widget=HTMXSelect(),
     )
     targets = DynamicModelMultipleChoiceField(label=_('Targets'), queryset=Device.objects.none(), required=False)
+    # The type `targets` was drawn for, so a redraw knows when it changed.
+    targets_for = forms.CharField(required=False, widget=forms.HiddenInput())
     type = DynamicModelChoiceField(label=_('Relationship type'), queryset=RelationshipType.objects.all())
     comments = CommentField()
 
@@ -661,38 +684,69 @@ class RelationshipRuleForm(PrimaryModelForm):
         self.fields['target_type'].queryset = linkable_types()
         for name in ('source_type', 'target_type'):
             self.fields[name].label_from_instance = _type_label
-        # The target type: picked on the form, else the type of the rule's targets.
-        if self.instance.pk and not get_field_value(self, 'target_type'):
-            first = self.instance.rule_targets.first()
-            if first is not None:
-                self.initial['target_type'] = first.target_type_id
-                self.initial['targets'] = list(self.instance.rule_targets.filter(
-                    target_type_id=first.target_type_id).values_list('target_id', flat=True))
-        target_type = get_field_value(self, 'target_type')
-        content_type = ContentType.objects.filter(pk=target_type).first() if str(target_type).isdigit() else None
+        self._setup_targets()
+        self._setup_scope()
+
+    def _setup_targets(self):
+        """
+        The form edits targets of one type: the one picked on the form, else
+        the type of the rule's first target. Picking a type the rule has no
+        targets of replaces the first type. Targets of other types (added
+        through the REST API) and targets hidden from this user are kept.
+        """
+        targets = self.instance.rule_targets.all() if self.instance.pk else RuleTarget.objects.none()
+        current = [(row.target_type_id, row.target_id) for row in targets]
+        types = [type_id for type_id, _pk in current]
+        prefilled = bool(get_field_value(self, 'target_type'))
+        if types and not prefilled:
+            self.initial['target_type'] = types[0]
+        content_type = linkable_type(get_field_value(self, 'target_type'))
+        type_id = content_type.pk if content_type is not None else None
+
+        edited = type_id if type_id in types else types[0] if types else None
+        #: The targets this form may remove.
+        self.editable_targets = access.visible_keys(
+            access.current_user(), {node for node in current if node[0] == edited})
+        # Redrawn for another type: ids picked for the old one mean nothing now.
+        drawn_for = self.initial.get('targets_for')
+        if (types and not prefilled) or (drawn_for and str(drawn_for) != str(type_id)):
+            self.initial['targets'] = [pk for node_type, pk in self.editable_targets if node_type == type_id]
+        self.initial['targets_for'] = type_id
+
+        kept = len(set(current) - self.editable_targets)
+        if kept:
+            self.fields['targets'].help_text = ngettext(
+                '%(n)d more target, of another type or hidden from you, is kept.',
+                '%(n)d more targets, of other types or hidden from you, are kept.', kept) % {'n': kept}
         if content_type is not None and content_type.model_class() is not None:
             self.fields['targets'].queryset = content_type.model_class().objects.all()
-            self.fields['targets'].required = True
-        self._setup_scope()
+            self.fields['targets'].required = not kept
 
     @property
     def source_model(self):
-        value = get_field_value(self, 'source_type')
-        content_type = ContentType.objects.filter(pk=value).first() if str(value).isdigit() else None
+        content_type = linkable_type(get_field_value(self, 'source_type'))
         return content_type.model_class() if content_type is not None else None
 
     def _setup_scope(self):
         """One picker field per scope row: from the form data, else from the rule's rows."""
         source = self.data if self.is_bound else self.initial
         values = {}
-        if self.instance.pk and SCOPE_SHOWN not in source:
-            for row in self.instance.scope_rows.select_related('object_type'):
+        kinds = kinds_for(self.source_model)
+        rows = list(self.instance.scope_rows.select_related('object_type')) if self.instance.pk else []
+        # Rows this user can't see are kept, unless their kind doesn't fit the rule's object type any more.
+        self.kept_scope = access.hidden_keys(access.current_user(), {
+            (row.object_type_id, row.object_id) for row in rows
+            if f'{row.object_type.app_label}.{row.object_type.model}' in kinds
+        })
+        if SCOPE_SHOWN not in source:
+            for row in rows:
+                if (row.object_type_id, row.object_id) in self.kept_scope:
+                    continue
                 label = f'{row.object_type.app_label}.{row.object_type.model}'
                 values.setdefault(scope_field(label, row.exclude), []).append(row.object_id)
         for key in source:
             if parse_scope_field(key):
                 values[key] = source.getlist(key) if hasattr(source, 'getlist') else list(source[key] or ())
-        kinds = kinds_for(self.source_model)
         self.scope_names = []
         # Include rows first, then exclude rows, each in the menu's order.
         for name in sorted(values, key=lambda n: (parse_scope_field(n)[1], kinds.index(parse_scope_field(n)[0])
@@ -727,17 +781,31 @@ class RelationshipRuleForm(PrimaryModelForm):
         return self.cleaned_data
 
     def save(self, *args, **kwargs):
+        # The change log is written when the rule itself is saved. So an edit
+        # saves targets and scope first; a new rule needs its pk before them.
+        if self.instance.pk:
+            self._save_targets(self.instance)
+            self._save_scope(self.instance)
+            return super().save(*args, **kwargs)
         rule = super().save(*args, **kwargs)
-        content_type = self.cleaned_data['target_type']
-        wanted = {obj.pk for obj in self.cleaned_data.get('targets') or ()}
-        current = rule.rule_targets.all()
-        # Targets of another type, or no longer picked, go; new ones come.
-        current.exclude(target_type=content_type, target_id__in=wanted).delete()
-        have = set(current.values_list('target_id', flat=True))
-        for pk in sorted(wanted - have):
-            RuleTarget.objects.create(rule=rule, target_type=content_type, target_id=pk)
+        self._save_targets(rule)
         self._save_scope(rule)
+        log_new_rule(rule)
         return rule
+
+    def _save_targets(self, rule):
+        """Replace the targets the form showed with the ones picked."""
+        type_id = self.cleaned_data['target_type'].pk
+        wanted = {(type_id, obj.pk) for obj in self.cleaned_data.get('targets') or ()}
+        have = set()
+        for row in rule.rule_targets.all():
+            node = (row.target_type_id, row.target_id)
+            if node in self.editable_targets and node not in wanted:
+                row.delete()
+            else:
+                have.add(node)
+        for target_type_id, pk in sorted(wanted - have):
+            RuleTarget.objects.create(rule=rule, target_type_id=target_type_id, target_id=pk)
 
     def _save_scope(self, rule):
         """Make the rule's scope rows match the pickers."""
@@ -750,7 +818,9 @@ class RelationshipRuleForm(PrimaryModelForm):
                 wanted[(ContentType.objects.get_for_model(obj).pk, obj.pk)] = exclude
         for row in rule.scope_rows.all():
             key = (row.object_type_id, row.object_id)
-            if key not in wanted:
+            if key in self.kept_scope:
+                wanted.pop(key, None)
+            elif key not in wanted:
                 row.delete()
             elif wanted.pop(key) != row.exclude:
                 row.exclude = not row.exclude

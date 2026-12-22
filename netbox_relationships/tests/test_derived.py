@@ -2,8 +2,10 @@
 from django.contrib.contenttypes.models import ContentType
 from django.test import TestCase
 
+from ipam.models import VRF, IPAddress, Prefix
 from virtualization.models import Cluster, ClusterType, VirtualMachine
 
+from ..derived import IPPrefixProvider
 from ..models import EdgeIndex
 
 
@@ -28,3 +30,17 @@ class DerivedLinkTests(TestCase):
         vm.cluster = second
         vm.save()
         self.assertEqual(derived_targets(vm), {(cluster_ct, second.pk)})
+
+    def test_rebuild_finds_the_same_prefixes_as_single_saves(self):
+        vrf = VRF.objects.create(name='Lab')
+        for prefix, where in (('192.0.2.0/24', None), ('192.0.2.0/28', None), ('192.0.2.0/25', vrf),
+                              ('2001:db8::/32', None), ('2001:db8:1::/48', None)):
+            Prefix.objects.create(prefix=prefix, vrf=where)
+        addresses = [IPAddress.objects.create(address=address, vrf=where) for address, where in (
+            ('192.0.2.5/24', None), ('192.0.2.200/24', None), ('192.0.2.5/24', vrf), ('192.0.2.200/24', vrf),
+            ('2001:db8:1::5/64', None), ('198.51.100.1/24', None),
+        )]
+        provider = IPPrefixProvider()
+        everything = set(provider.build())
+        self.assertEqual(len(everything), 4)
+        self.assertEqual(everything, set(provider.build([address.pk for address in addresses])))

@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 
+from core.models import ObjectChange
 from dcim.models import Device, DeviceRole
 from extras.models import Tag
 
@@ -81,6 +82,55 @@ class RuleTests(TestCase):
         self.rule.full_clean()
         self.save_rule()
         self.assertEqual(self.linked(), {(self.server.pk, self.dns.pk)})
+
+    def test_changing_the_type_updates_rule_links(self):
+        rtype = self.rule.type
+        rtype.impact = 'none'
+        with self.captureOnCommitCallbacks(execute=True):
+            rtype.save()
+        self.assertEqual(EdgeIndex.objects.get(origin='rule').impact, 'none')
+
+
+class RuleFormTests(TestCase):
+    """The rule form and its change log."""
+
+    def setUp(self):
+        self.client.force_login(make_superuser())
+        self.dns, self.ntp = make_devices('dns', 'ntp')
+        self.device_type = ContentType.objects.get_for_model(Device)
+        self.data = {
+            'name': 'Everything needs DNS', 'enabled': 'on', 'source_type': self.device_type.pk, 'scope_shown': '1',
+            'direction': 'needs', 'type': RelationshipType.objects.get(slug='depends-on').pk,
+            'target_type': self.device_type.pk, 'targets': [self.dns.pk], 'group_min': 1, 'status': 'active',
+            'criticality': 'medium',
+        }
+        self.client.post(reverse('plugins:netbox_relationships:relationshiprule_add'), self.data)
+        self.rule = RelationshipRule.objects.get()
+
+    def edit(self, **changes):
+        page = reverse('plugins:netbox_relationships:relationshiprule_edit', args=[self.rule.pk])
+        response = self.client.post(page, {**self.data, **changes})
+        self.assertEqual(response.status_code, 302)
+
+    def logged_targets(self, change):
+        return [target['object_id'] for target in change['targets']]
+
+    def test_targets_are_in_the_change_log(self):
+        created = ObjectChange.objects.get(changed_object_type__model='relationshiprule')
+        self.assertEqual(self.logged_targets(created.postchange_data), [self.dns.pk])
+        self.edit(targets=[self.ntp.pk])
+        edited = ObjectChange.objects.filter(changed_object_type__model='relationshiprule').first()
+        self.assertEqual(self.logged_targets(edited.prechange_data), [self.dns.pk])
+        self.assertEqual(self.logged_targets(edited.postchange_data), [self.ntp.pk])
+
+    def test_targets_of_other_types_are_kept(self):
+        site = ContentType.objects.get_for_model(self.dns.site)
+        RuleTarget.objects.create(rule=self.rule, target_type=site, target_id=self.dns.site.pk)
+        self.edit(targets=[self.ntp.pk], description='Edited')
+        self.assertEqual(
+            set(self.rule.rule_targets.values_list('target_type_id', 'target_id')),
+            {(self.device_type.pk, self.ntp.pk), (site.pk, self.dns.site.pk)},
+        )
 
 
 class ScopeTests(TestCase):

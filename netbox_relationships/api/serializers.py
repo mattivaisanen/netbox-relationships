@@ -8,6 +8,7 @@ from netbox.api.gfk_fields import GFKSerializerField
 from netbox.api.serializers import NetBoxModelSerializer
 from tenancy.api.serializers import TenantSerializer
 
+from .. import access
 from ..choices import (
     CardinalityChoices,
     CategoryChoices,
@@ -27,7 +28,9 @@ from ..models import (
     RuleScope,
     RuleTarget,
 )
+from ..rules import log_new_rule
 from ..scope import kinds_for
+from ..validation import roles_in_other_tiers
 
 
 class RelationshipTypeSerializer(NetBoxModelSerializer):
@@ -67,6 +70,22 @@ class RelationshipSerializer(NetBoxModelSerializer):
         )
         brief_fields = ('id', 'url', 'display', 'type', 'source_type', 'source_id', 'target_type', 'target_id')
 
+    def _viewer(self):
+        """The user asking, or None when NetBox itself serializes (webhooks)."""
+        return getattr(self.context.get('request'), 'user', None)
+
+    def get_display(self, obj):
+        return access.relationship_name(obj, self._viewer())
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        visible = access.visible_keys(self._viewer(), access.ends_of([instance]))
+        for end in ('source', 'target'):
+            node = getattr(instance, f'{end}_type_id'), getattr(instance, f'{end}_id')
+            if end in data and node not in visible:
+                data[end] = None
+        return data
+
 
 class LogicalServiceSerializer(NetBoxModelSerializer):
     kind = ChoiceField(choices=ServiceKindChoices, required=False)
@@ -97,6 +116,15 @@ class NetworkTierSerializer(NetBoxModelSerializer):
             'comments', 'tags', 'custom_fields', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'slug', 'level', 'description')
+
+    def validate(self, data):
+        data = super().validate(data)
+        if self.nested:
+            return data  # a tier referred to by another object, not one being saved
+        taken = roles_in_other_tiers(data.get('roles') or (), getattr(self.instance, 'pk', None))
+        if taken:
+            raise serializers.ValidationError({'roles': f'Already in another tier: {", ".join(taken)}'})
+        return data
 
 
 class RuleTargetField(serializers.Field):
@@ -170,6 +198,8 @@ class RelationshipRuleSerializer(NetBoxModelSerializer):
         brief_fields = ('id', 'url', 'display', 'name', 'enabled', 'description')
 
     def validate(self, data):
+        if self.nested:
+            return super().validate(data)  # a rule referred to by another object
         # NetBox's validate() builds a model instance from the data to run
         # full_clean(); targets and scope are not model fields, so they wait.
         extra = {name: data.pop(name) for name in ('targets', 'scope') if name in data}
@@ -207,12 +237,13 @@ class RelationshipRuleSerializer(NetBoxModelSerializer):
         rule = super().create(validated_data)
         self._save_targets(rule, targets)
         self._save_scope(rule, scope)
+        log_new_rule(rule)
         return rule
 
     def update(self, instance, validated_data):
         targets = validated_data.pop('targets', None)
         scope = validated_data.pop('scope', None)
-        rule = super().update(instance, validated_data)
-        self._save_targets(rule, targets)
-        self._save_scope(rule, scope)
-        return rule
+        # Before the rule itself: saving that writes the change log.
+        self._save_targets(instance, targets)
+        self._save_scope(instance, scope)
+        return super().update(instance, validated_data)

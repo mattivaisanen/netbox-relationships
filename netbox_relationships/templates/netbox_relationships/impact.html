@@ -15,6 +15,9 @@
 
 {% block content %}
 {% include 'netbox_relationships/inc/styles.html' %}
+{% if result.hidden_links %}
+  <div class="alert alert-info" role="alert"><i class="mdi mdi-eye-off" aria-hidden="true"></i> {% trans "Some relationships are hidden from you, so this result may be incomplete." %}</div>
+{% endif %}
 {% if result.truncated %}
   <div class="alert alert-warning" role="alert"><i class="mdi mdi-alert" aria-hidden="true"></i> {% trans "Too many affected objects: the result was cut short." %}</div>
 {% endif %}

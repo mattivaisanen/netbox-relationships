@@ -334,6 +334,20 @@ class RelationshipRule(PrimaryModel):
         """The rule's target objects (those that still exist)."""
         return [t.target for t in self.rule_targets.all() if t.target is not None]
 
+    def serialize_object(self, exclude=None):
+        """For the change log: also the targets and scope rows, which have no log of their own."""
+        data = super().serialize_object(exclude=exclude)
+        if self.pk:
+            data['targets'] = [
+                {'object_type': f'{row.target_type.app_label}.{row.target_type.model}', 'object_id': row.target_id}
+                for row in self.rule_targets.select_related('target_type')
+            ]
+            data['scope'] = [
+                {'object_type': f'{row.object_type.app_label}.{row.object_type.model}', 'object_id': row.object_id,
+                 'exclude': row.exclude} for row in self.scope_rows.select_related('object_type')
+            ]
+        return data
+
     def clean(self):
         super().clean()
         # Imported here: rules.py reads NetBox's filter sets, which need the app registry.
@@ -345,7 +359,7 @@ class RelationshipRule(PrimaryModel):
 
 
 class RuleTarget(models.Model):
-    """One target object of a rule. Edited with the rule; not change-logged on its own."""
+    """One target object of a rule. Edited with the rule, and part of the rule's change log."""
     rule = models.ForeignKey(to=RelationshipRule, on_delete=models.CASCADE, related_name='rule_targets')
     target_type = models.ForeignKey(to='contenttypes.ContentType', on_delete=models.CASCADE, related_name='+')
     target_id = models.PositiveBigIntegerField()
@@ -370,7 +384,7 @@ class RuleScope(models.Model):
     One row of a rule's scope: an object that picks (or, with `exclude`,
     leaves out) the rule's objects. A site picks the devices at that site,
     a device of the rule's own type picks just that device. See scope.py.
-    Edited with the rule; not change-logged on its own.
+    Edited with the rule, and part of the rule's change log.
     """
     rule = models.ForeignKey(to=RelationshipRule, on_delete=models.CASCADE, related_name='scope_rows')
     object_type = models.ForeignKey(to='contenttypes.ContentType', on_delete=models.CASCADE, related_name='+')

@@ -13,7 +13,7 @@ class NetBoxRelationshipsConfig(PluginConfig):
         'Typed relationships between any NetBox objects, links NetBox already knows, '
         'a dependency graph, impact analysis and a layered service map.'
     )
-    version = '0.3.3'
+    version = '0.4.0'
     author = 'Matti'
     base_url = 'relationships'
     # The oldest NetBox release the tests run on.
@@ -45,6 +45,9 @@ class NetBoxRelationshipsConfig(PluginConfig):
         # one run. False: work them out right after each save instead.
         'refresh_in_background': True,
         'refresh_delay': 5,
+        # Longest a rebuild or refresh may run in the background worker, in
+        # seconds. NetBox's own limit (5 minutes) is short for a large network.
+        'job_timeout': 1800,
         # With tiers set, devices whose role is in no tier (servers,
         # firewalls, access points) sit below the last tier.
         'tier_endpoints': True,
@@ -89,7 +92,7 @@ class NetBoxRelationshipsConfig(PluginConfig):
     def ready(self):
         super().ready()
 
-        from . import jobs, signals, tabs  # noqa: F401 (registers jobs, receivers and tabs)
+        from . import jobs, settings, signals, tabs  # noqa: F401 (registers jobs, checks, receivers and tabs)
         signals.connect()
         signals.connect_post_migrate(self)
         tabs.register()

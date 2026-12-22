@@ -30,10 +30,8 @@ rear ports), circuits and wireless links. This module reads those paths:
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 
-from django.apps import apps
-from django.contrib.contenttypes.models import ContentType
-
 from . import gateways, settings
+from .lookups import ct_id_of, model_of
 
 DEVICE, CHASSIS, CIRCUIT = 'dcim.device', 'dcim.virtualchassis', 'circuits.circuit'
 
@@ -44,22 +42,13 @@ CIRCUIT_TIER = -1
 PANEL_PORTS = ('dcim.frontport', 'dcim.rearport')
 
 
-def _model(label):
-    return apps.get_model(label)
-
-
-def _ct_id(label):
-    app_label, model_name = label.split('.')
-    return ContentType.objects.get_by_natural_key(app_label, model_name).pk
-
-
 def tiers():
     """
     {role slug: tier number}, 0 at the top. Network tiers made in the UI
     win; without any, the `network_tiers` setting is used. Empty when
     neither is set.
     """
-    NetworkTier = _model('netbox_relationships.networktier')
+    NetworkTier = model_of('netbox_relationships.networktier')
     rows = NetworkTier.objects.order_by('level').values_list('level', 'roles__slug')
     if rows.exists():
         levels = sorted({level for level, _slug in rows})
@@ -79,7 +68,7 @@ def tag_slugs():
 
 def node_key(node):
     """Sort key for a node, so exactly one end owns a peer link."""
-    return _ct_id(node[0]), node[1]
+    return ct_id_of(node[0]), node[1]
 
 
 def _reach(graph, starts):
@@ -146,7 +135,7 @@ class Network:
         {device pk: node}; fills self.group_of for chassis members and
         self.roles per group (a chassis takes its highest-tier member's role).
         """
-        Device = _model(DEVICE)
+        Device = model_of(DEVICE)
         found = {}
         for pk, vc_id, role in Device.objects.filter(pk__in=device_ids).values_list(
                 'pk', 'virtual_chassis_id', 'role__slug'):
@@ -163,7 +152,7 @@ class Network:
 
     def _paths(self, path_ids):
         """{path pk: path} of complete paths: lists of "<ct>:<pk>" per step."""
-        CablePath = _model('dcim.cablepath')
+        CablePath = model_of('dcim.cablepath')
         return dict(CablePath.objects.filter(pk__in=path_ids, is_complete=True).values_list('pk', 'path'))
 
     def _hop_extras(self, paths):
@@ -171,9 +160,9 @@ class Network:
         Panels and circuits behind the ports on these paths, and the status
         of every cable: ({port or termination node: extra node}, {cable pk: status}).
         """
-        front, rear = _ct_id('dcim.frontport'), _ct_id('dcim.rearport')
-        term, cable_ct = _ct_id('circuits.circuittermination'), _ct_id('dcim.cable')
-        device_ct, circuit_ct = _ct_id(DEVICE), _ct_id(CIRCUIT)
+        front, rear = ct_id_of('dcim.frontport'), ct_id_of('dcim.rearport')
+        term, cable_ct = ct_id_of('circuits.circuittermination'), ct_id_of('dcim.cable')
+        device_ct, circuit_ct = ct_id_of(DEVICE), ct_id_of(CIRCUIT)
         wanted = defaultdict(set)
         for path in paths.values():
             for step in path:
@@ -183,12 +172,12 @@ class Network:
                         wanted[ct_id].add(pk)
         extra = {}
         for ct_id, model in ((front, 'dcim.frontport'), (rear, 'dcim.rearport')):
-            for pk, device_id in _model(model).objects.filter(pk__in=wanted[ct_id]).values_list('pk', 'device_id'):
+            for pk, device_id in model_of(model).objects.filter(pk__in=wanted[ct_id]).values_list('pk', 'device_id'):
                 extra[f'{ct_id}:{pk}'] = f'{device_ct}:{device_id}'
-        for pk, circuit_id in _model('circuits.circuittermination').objects.filter(
+        for pk, circuit_id in model_of('circuits.circuittermination').objects.filter(
                 pk__in=wanted[term]).values_list('pk', 'circuit_id'):
             extra[f'{term}:{pk}'] = f'{circuit_ct}:{circuit_id}'
-        status = dict(_model('dcim.cable').objects.filter(pk__in=wanted[cable_ct]).values_list('pk', 'status'))
+        status = dict(model_of('dcim.cable').objects.filter(pk__in=wanted[cable_ct]).values_list('pk', 'status'))
         return extra, status, cable_ct
 
     def _hops(self, path, far_node, extra):
@@ -206,8 +195,8 @@ class Network:
 
     def collect(self):
         """Read every interface and console path into self.links."""
-        Interface = _model('dcim.interface')
-        interface_ct, term_ct = _ct_id('dcim.interface'), _ct_id('circuits.circuittermination')
+        Interface = model_of('dcim.interface')
+        interface_ct, term_ct = ct_id_of('dcim.interface'), ct_id_of('circuits.circuittermination')
         up_tag, down_tag = tag_slugs()
         manage = settings.derived_enabled('management')
 
@@ -224,7 +213,7 @@ class Network:
                 ct_id, pk = (int(part) for part in node.split(':'))
                 if ct_id == term_ct:
                     far_terms.add(pk)
-        circuit_of = dict(_model('circuits.circuittermination').objects.filter(
+        circuit_of = dict(model_of('circuits.circuittermination').objects.filter(
             pk__in=far_terms).values_list('pk', 'circuit_id'))
 
         tagged = defaultdict(set)
@@ -278,8 +267,8 @@ class Network:
 
     def _collect_console(self, extra):
         """Console ports cabled to a console server: the device is managed via the server."""
-        ConsolePort = _model('dcim.consoleport')
-        server_ct = _ct_id('dcim.consoleserverport')
+        ConsolePort = model_of('dcim.consoleport')
+        server_ct = ct_id_of('dcim.consoleserverport')
         rows = list(ConsolePort.objects.filter(_path__isnull=False).values_list('pk', 'device_id', '_path_id', 'name'))
         paths = self._paths({path_id for _pk, _d, path_id, _n in rows})
         more_extra, _status, _cable_ct = self._hop_extras(paths)
@@ -292,7 +281,7 @@ class Network:
                     far_ports[pk] = node
         server_info = {
             pk: (device_id, name) for pk, device_id, name in
-            _model('dcim.consoleserverport').objects.filter(pk__in=far_ports).values_list('pk', 'device_id', 'name')
+            model_of('dcim.consoleserverport').objects.filter(pk__in=far_ports).values_list('pk', 'device_id', 'name')
         }
         node_of = self._nodes_of_devices(
             {d for _pk, d, _p, _n in rows} | {d for d, _n in server_info.values()})

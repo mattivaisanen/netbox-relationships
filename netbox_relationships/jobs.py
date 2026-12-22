@@ -6,9 +6,20 @@ added under existing IP addresses). Needs NetBox's RQ worker running.
 from core.choices import JobIntervalChoices
 from netbox.jobs import JobRunner, system_job
 
+from . import settings
+
+
+class _IndexJob(JobRunner):
+    """Base class: every run, the nightly one included, gets the `job_timeout` setting."""
+
+    @classmethod
+    def enqueue(cls, *args, **kwargs):
+        kwargs.setdefault('job_timeout', settings.get('job_timeout'))
+        return super().enqueue(*args, **kwargs)
+
 
 @system_job(interval=JobIntervalChoices.INTERVAL_DAILY)
-class RebuildRelationshipIndexJob(JobRunner):
+class RebuildRelationshipIndexJob(_IndexJob):
     class Meta:
         name = 'Rebuild relationship index'
 
@@ -19,7 +30,7 @@ class RebuildRelationshipIndexJob(JobRunner):
         self.logger.info(f'Edges by origin: {summary}')
 
 
-class RefreshNetworkJob(JobRunner):
+class RefreshNetworkJob(_IndexJob):
     """
     Work out the network links again after cables, interfaces, IP addresses
     or tags changed. Queued by signals.schedule_network_refresh(), a few

@@ -27,6 +27,8 @@ Changed:
 - All Links has one filter bar with Filter and Clear buttons. Saved
   addresses keep working.
 - Impact shows as Hard, Soft or None. The forms explain what they mean.
+  The impact `label` in the REST API and the text in table exports change
+  the same way; the stored values (`hard`, `soft`, `none`) do not.
 - The menu item Rules is now Relationship Rules, and headings and buttons
   use the same capitals as NetBox.
 - The dependency graph uses NetBox's colors for links worked out from

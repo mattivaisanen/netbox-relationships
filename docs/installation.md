@@ -6,7 +6,7 @@
 
    ```bash
    source /opt/netbox/venv/bin/activate
-   pip install git+https://github.com/mattivaisanen/netbox-relationships.git
+   pip install git+https://github.com/mattivaisanen/netbox-relationships.git@v0.4.0
    ```
 
    To keep it across NetBox upgrades, add the same line to
@@ -19,13 +19,12 @@
    PLUGINS = ['netbox_relationships']
    ```
 
-3. Create the tables and the default relationship types, then read the
-   links NetBox already holds:
+3. Create the tables and the default relationship types. This also reads
+   the links NetBox already holds:
 
    ```bash
    cd /opt/netbox/netbox
    python manage.py migrate netbox_relationships
-   python manage.py rebuild_relationship_index
    ```
 
 4. Restart NetBox and its worker:
@@ -38,18 +37,24 @@
 
 | To do this | A user needs |
 |---|---|
-| See the card, tabs, graph and impact pages | `view_relationship` |
+| See the card, tabs, graph, impact analysis, all links and gaps | `view_relationship` |
+| See the service map | `view_logicalservice` |
 | Add, change or delete relationships | `add_`, `change_`, `delete_relationship` |
 | Manage relationship types | `*_relationshiptype` |
 | Manage logical services | `*_logicalservice` |
+| Manage rules | `*_relationshiprule` |
+| Manage network tiers | `*_networktier` |
+| Start a rebuild of the links | `change_relationship` |
 
-Objects in a graph or impact result also follow the user's own view
-permissions on those objects.
+Permissions with constraints work everywhere. Relationships a user may not
+view are left out of lists, graphs and impact analysis, which then says that
+the result may be incomplete. Objects a user may not view show as "Hidden
+object". Links read from NetBox need only `view_relationship`.
 
 ## Upgrading
 
 ```bash
-pip install --upgrade --force-reinstall --no-deps git+https://github.com/mattivaisanen/netbox-relationships.git
+pip install --upgrade --force-reinstall --no-deps git+https://github.com/mattivaisanen/netbox-relationships.git@v0.4.0
 cd /opt/netbox/netbox && python manage.py migrate
 sudo systemctl restart netbox netbox-rq
 ```

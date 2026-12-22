@@ -7,6 +7,7 @@ import logging
 
 from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
@@ -14,10 +15,10 @@ from django.utils.translation import gettext_lazy as _
 from netbox.views import generic
 from utilities.views import ViewTab, get_default_template, register_model_view
 
-from . import jobs, paths, settings
+from . import access, jobs, paths, settings
 from .choices import CriticalityChoices, ImpactChoices, StatusChoices
 from .constants import MANUAL, TAB_MODELS
-from .graph import EDGE_FIELDS, key, neighbours, not_shared_copies, parse_key, resolve, shared_copy
+from .graph import EDGE_FIELDS, key, neighbours, not_shared_copies, note_of, parse_key, resolve, shared_copy
 from .models import EdgeIndex
 
 logger = logging.getLogger('netbox_relationships.tabs')
@@ -26,12 +27,15 @@ PERMISSION = 'netbox_relationships.view_relationship'
 
 
 def edge_count(obj):
-    """Links touching the object, or running through it (a cable, port or panel)."""
+    """
+    Links touching the object, or running through it (a cable, port or
+    panel). NetBox passes a tab's badge no user, so it is read from the request.
+    """
     ct = ContentType.objects.get_for_model(obj)
-    return EdgeIndex.objects.filter(
+    return access.limit_links(EdgeIndex.objects.filter(
         Q(source_type=ct, source_id=obj.pk) | Q(target_type=ct, target_id=obj.pk)
         | Q(hops__contains=[key(ct.pk, obj.pk)]),
-    ).filter(not_shared_copies()).count()
+    ), access.current_user()).filter(not_shared_copies()).count()
 
 
 def choice(choices, value):
@@ -103,15 +107,15 @@ def rows_for(user, obj):
     links are mixed, with their origin on each row. Several cable paths
     between the same two objects are folded into one row with a count.
     """
-    found = neighbours(obj)
+    found = neighbours(obj, user)
     ct = ContentType.objects.get_for_model(obj)
     me = (ct.pk, obj.pk)
-    through = list(EdgeIndex.objects.filter(hops__contains=[key(*me)]).filter(not_shared_copies())
-                   .values(*EDGE_FIELDS))
+    through = access.limit_links(EdgeIndex.objects.filter(hops__contains=[key(*me)]), user)
+    through = list(through.filter(not_shared_copies()).values(*EDGE_FIELDS))
     others = {other for _row, other in found['needs'] + found['needed_by']}
     others |= {(r['source_type_id'], r['source_id']) for r in through}
     others |= {(r['target_type_id'], r['target_id']) for r in through}
-    nodes = resolve(user, others)
+    nodes = resolve(user, others | {me})
     all_rows = [row for row, _other in found['needs'] + found['needed_by']] + through
     hop_nodes = _hop_nodes(user, all_rows)
     out = {'needs': [], 'needed_by': [], 'other': [], 'through': [], 'via_stack': 0}
@@ -129,7 +133,8 @@ def rows_for(user, obj):
         outgoing = (row['source_type_id'], row['source_id']) == me
         kind = link_kind(row, me)
         fold_key = (kind, row['origin'], row['label'], outgoing, other, row['group'], row['status'])
-        path = {'note': row['note'], 'hops': _cabling(row, hop_nodes)}
+        note = note_of(row, nodes)
+        path = {'note': note, 'hops': _cabling(row, hop_nodes)}
         if fold_key in folded and row['origin'] != MANUAL:
             entry = folded[fold_key]
             entry['link_count'] += row['link_count']
@@ -137,7 +142,7 @@ def rows_for(user, obj):
             continue
         entry = {
             'label': row['label'] if outgoing or row['symmetric'] else row['reverse_label'],
-            'note': row['note'],
+            'note': note,
             'other': nodes[other],
             'status': choice(StatusChoices, row['status']),
             'status_value': row['status'],
@@ -159,8 +164,8 @@ def rows_for(user, obj):
     for row in through:
         source, target = (row['source_type_id'], row['source_id']), (row['target_type_id'], row['target_id'])
         out['through'].append({
-            'source': nodes[source], 'target': nodes[target], 'label': row['label'], 'note': row['note'],
-            'impact': choice(ImpactChoices, row['impact']), 'impact_value': row['impact'],
+            'source': nodes[source], 'target': nodes[target], 'label': row['label'],
+            'note': note_of(row, nodes), 'impact': choice(ImpactChoices, row['impact']), 'impact_value': row['impact'],
             'status': choice(StatusChoices, row['status']),
             'status_value': row['status'], 'hops': _cabling(row, hop_nodes),
         })
@@ -188,7 +193,16 @@ def grouped(rows):
             for (label, kind), items in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))]
 
 
-class RelationshipsTabView(generic.ObjectView):
+class _TabView(generic.ObjectView):
+    """A ViewTab's permission only hides the tab, so the page checks it too."""
+
+    def get(self, request, **kwargs):
+        if not request.user.has_perm(PERMISSION):
+            raise PermissionDenied
+        return super().get(request, **kwargs)
+
+
+class RelationshipsTabView(_TabView):
     template_name = 'netbox_relationships/object_relationships.html'
     tab = ViewTab(label=_('Relationships'), badge=edge_count, permission=PERMISSION, weight=2100)
 
@@ -212,7 +226,7 @@ class RelationshipsTabView(generic.ObjectView):
         }
 
 
-class GraphTabView(generic.ObjectView):
+class GraphTabView(_TabView):
     template_name = 'netbox_relationships/object_graph.html'
     tab = ViewTab(label=_('Dependency graph'), permission=PERMISSION, weight=2110)
 
@@ -222,7 +236,7 @@ class GraphTabView(generic.ObjectView):
             'base_template': get_default_template(type(instance)),
             'object_key': f'{ct.pk}:{instance.pk}',
             'default_depth': settings.depth(),
-            'depth_choices': range(1, int(settings.get('max_depth')) + 1),
+            'depth_choices': range(1, settings.get('max_depth') + 1),
             'version': asset_version(),
         }
 

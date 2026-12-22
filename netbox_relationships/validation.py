@@ -1,9 +1,11 @@
 """
 Checks a relationship must pass before it is saved. Used by
 Relationship.clean(), so forms, bulk import and the REST API all run them.
+Also the "one tier per device role" check for those three.
 """
 from django.utils.translation import gettext as _
 
+from . import access
 from .choices import CardinalityChoices
 from .constants import MANUAL
 
@@ -61,7 +63,7 @@ def relationship_errors(rel):
     if not rtype.allow_cycles and not rtype.symmetric and 'target_id' not in errors:
         chain = find_chain(rtype, (rel.target_type_id, rel.target_id), (rel.source_type_id, rel.source_id), rel.pk)
         if chain:
-            names = ' → '.join(str(obj) for obj in [source] + chain)
+            names = ' → '.join([str(source)] + _names(chain))
             errors['target_id'] = _(
                 'This would create a loop, which "{type}" does not allow: {chain}'
             ).format(type=rtype, chain=names)
@@ -71,12 +73,10 @@ def relationship_errors(rel):
 
 def find_chain(rtype, start, goal, exclude_pk=None):
     """
-    Objects on a chain of `rtype` links from `start` to `goal`, both
-    included, or [] when there is none. `start` and `goal` are
-    (content type id, object id). Breadth-first, so the chain is a shortest one.
+    The (content type id, object id) of the objects on a chain of `rtype` links from `start` to `goal`, both
+    included, or [] when there is none. `start` and `goal` are the same kind
+    of pair. Breadth-first, so the chain is a shortest one.
     """
-    from django.contrib.contenttypes.models import ContentType
-
     from .models import EdgeIndex
 
     rows = EdgeIndex.objects.filter(origin=MANUAL, rtype=rtype)
@@ -97,7 +97,7 @@ def find_chain(rtype, start, goal, exclude_pk=None):
                 path.append(node)
                 node = came_from[node]
             path.reverse()
-            return [_load(ContentType, ct, pk) for ct, pk in path]
+            return path
         for nxt in nexts.get(node, ()):
             if nxt not in came_from:
                 came_from[nxt] = node
@@ -105,7 +105,22 @@ def find_chain(rtype, start, goal, exclude_pk=None):
     return []
 
 
-def _load(ContentType, ct_id, pk):
-    model = ContentType.objects.get_for_id(ct_id).model_class()
-    obj = model.objects.filter(pk=pk).first() if model else None
-    return obj if obj is not None else f'#{pk}'
+def _names(chain):
+    """The names of these objects, as the user making the request may see them."""
+    from .graph import resolve
+
+    nodes = resolve(access.current_user(), chain)
+    return [str(nodes[node]['label']) for node in chain]
+
+
+def roles_in_other_tiers(roles, tier_pk=None):
+    """
+    "role (tier)" for each of these device roles that another tier already
+    has: a role in two tiers would make cable directions ambiguous.
+    """
+    from .models import NetworkTier
+
+    wanted = {role.pk for role in roles}
+    taken = NetworkTier.objects.exclude(pk=tier_pk).filter(roles__in=wanted).values_list(
+        'roles__pk', 'roles__name', 'name').distinct()
+    return [f'{role} ({tier})' for pk, role, tier in taken if pk in wanted]

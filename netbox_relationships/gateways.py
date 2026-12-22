@@ -19,25 +19,15 @@ host devices: its pinned device, else every device of its cluster.
 """
 from collections import defaultdict
 
-from django.apps import apps
-from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 
 from . import settings
+from .lookups import ct_id_of, model_of
 
 DEVICE, CHASSIS = 'dcim.device', 'dcim.virtualchassis'
 
 #: IP address roles that mark a first-hop (gateway) address.
 GATEWAY_ROLES = ('gateway', 'vip', 'vrrp', 'hsrp', 'glbp', 'carp')
-
-
-def _model(label):
-    return apps.get_model(label)
-
-
-def _ct_id(label):
-    app_label, model_name = label.split('.')
-    return ContentType.objects.get_by_natural_key(app_label, model_name).pk
 
 
 def tag_slug():
@@ -50,7 +40,7 @@ def _position_addresses():
     if position not in ('first', 'last'):
         return {}
     found = defaultdict(set)
-    Prefix = _model('ipam.prefix')
+    Prefix = model_of('ipam.prefix')
     for prefix, vrf_id in Prefix.objects.exclude(status='container').values_list('prefix', 'vrf_id'):
         size = prefix.size
         if size < 4:
@@ -67,10 +57,10 @@ def _position_addresses():
 
 def gateway_addresses():
     """The IP addresses that are gateways, as a queryset."""
-    IPAddress = _model('ipam.ipaddress')
+    IPAddress = model_of('ipam.ipaddress')
     condition = (
         Q(tags__slug=tag_slug()) | Q(role__in=GATEWAY_ROLES)
-        | Q(assigned_object_type_id=_ct_id('ipam.fhrpgroup'))
+        | Q(assigned_object_type_id=ct_id_of('ipam.fhrpgroup'))
     )
     by_position = _position_addresses()
     pks = set(IPAddress.objects.filter(condition).values_list('pk', flat=True))
@@ -85,7 +75,7 @@ def gateway_addresses():
 
 def _vm_hosts(vm_ids):
     """{vm pk: [device pks]}: a VM's pinned device, else its cluster's devices."""
-    VirtualMachine, Device = _model('virtualization.virtualmachine'), _model(DEVICE)
+    VirtualMachine, Device = model_of('virtualization.virtualmachine'), model_of(DEVICE)
     hosts = defaultdict(list)
     rows = list(VirtualMachine.objects.filter(pk__in=vm_ids).values_list('pk', 'device_id', 'cluster_id'))
     cluster_devices = defaultdict(list)
@@ -100,10 +90,10 @@ def _vm_hosts(vm_ids):
 def gateway_devices(addresses=None):
     """{device pk: {ip address pks}} of every device that holds a gateway address."""
     addresses = gateway_addresses() if addresses is None else addresses
-    interface_ct, vminterface_ct = _ct_id('dcim.interface'), _ct_id('virtualization.vminterface')
-    fhrp_ct = _ct_id('ipam.fhrpgroup')
-    Interface, VMInterface = _model('dcim.interface'), _model('virtualization.vminterface')
-    Assignment = _model('ipam.fhrpgroupassignment')
+    interface_ct, vminterface_ct = ct_id_of('dcim.interface'), ct_id_of('virtualization.vminterface')
+    fhrp_ct = ct_id_of('ipam.fhrpgroup')
+    Interface, VMInterface = model_of('dcim.interface'), model_of('virtualization.vminterface')
+    Assignment = model_of('ipam.fhrpgroupassignment')
 
     # Interfaces (device or VM) behind each address.
     interfaces, vm_interfaces = defaultdict(set), defaultdict(set)
@@ -134,7 +124,7 @@ def gateway_devices(addresses=None):
 
 def anchor_nodes():
     """The network nodes (device, or its virtual chassis) that hold a gateway address."""
-    Device = _model(DEVICE)
+    Device = model_of(DEVICE)
     nodes = set()
     for pk, vc_id in Device.objects.filter(pk__in=gateway_devices()).values_list('pk', 'virtual_chassis_id'):
         nodes.add((CHASSIS, vc_id) if vc_id else (DEVICE, pk))

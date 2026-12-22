@@ -2,7 +2,8 @@
 Keeps the edge index current. Connected from NetBoxRelationshipsConfig.ready().
 
 - A relationship saved or deleted rewrites its own index row.
-- A relationship type saved rewrites the labels of its rows.
+- A relationship type saved rewrites the labels of its rows, and works the
+  links of the rules that use it out again.
 - Saving or deleting a NetBox object an edge provider watches (a VM, a
   cable termination, ...) refreshes that provider's rows for the owners
   it affects.
@@ -95,8 +96,12 @@ def _relationship_deleted(sender, instance, **kwargs):
 
 
 def _type_saved(sender, instance, created, **kwargs):
-    if not created:
-        edges.sync_type(instance)
+    if created:
+        return
+    edges.sync_type(instance)
+    # Links made by rules copy the type's labels and impact too.
+    for rule_pk in RelationshipRule.objects.filter(type=instance).values_list('pk', flat=True):
+        schedule_rule_refresh(rule_pk)
 
 
 def _tiers_changed(sender, **kwargs):
@@ -113,7 +118,7 @@ def _run_network_refresh():
     """
     if settings.get('refresh_in_background'):
         try:
-            jobs.queue_network_refresh(int(settings.get('refresh_delay') or 0))
+            jobs.queue_network_refresh(settings.get('refresh_delay'))
             return
         except Exception:
             logger.exception('Could not queue a network refresh; running it now instead')

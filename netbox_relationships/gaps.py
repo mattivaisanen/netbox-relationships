@@ -15,23 +15,23 @@ a link: each gap is something a person fixes in NetBox.
 from bisect import bisect_left
 from collections import defaultdict
 
-from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Q
+from django.core.cache import cache
+from django.db.models import Count, Max, Q
 
-from . import gateways
+from . import access, gateways
+from .lookups import model_of
 
 #: Most rows listed per gap; the rest are counted.
 LIMIT = 200
 
-
-def _model(label):
-    return apps.get_model(label)
+#: How long the list of prefixes in use is kept (see _prefixes_in_use()).
+CACHE_SECONDS = 3600
 
 
 def incomplete_paths(user):
     """(interfaces whose path stops early, total)."""
-    Interface = _model('dcim.interface')
+    Interface = model_of('dcim.interface')
     queryset = Interface.objects.restrict(user, 'view').filter(
         enabled=True, _path__isnull=False, _path__is_complete=False,
     ).select_related('device', '_path').order_by('device__name', 'name')
@@ -53,47 +53,70 @@ def incomplete_paths(user):
         model = ContentType.objects.get_for_id(ct_id).model_class()
         if model is None:
             continue
-        for obj in model.objects.filter(pk__in=pks):
+        for obj in access.viewable(model, user).filter(pk__in=pks):
             ends[f'{ct_id}:{obj.pk}'] = obj
     for row in rows:
-        row['last'] = ends.get(row['last'])
+        row['last'] = ends.get(row['last'])  # None when the user may not view it
     return rows, total
 
 
 def prefixes_without_gateway(user):
     """(prefixes with addresses on interfaces but no gateway address, total)."""
-    IPAddress, Prefix = _model('ipam.ipaddress'), _model('ipam.prefix')
-    used = defaultdict(list)
-    for address, vrf_id in IPAddress.objects.filter(assigned_object_id__isnull=False).values_list('address', 'vrf_id'):
-        used[(address.version, vrf_id)].append(int(address.ip))
-    gateway_ips = defaultdict(list)
-    for address, vrf_id in gateways.gateway_addresses().values_list('address', 'vrf_id'):
-        gateway_ips[(address.version, vrf_id)].append(int(address.ip))
-    for values in list(used.values()) + list(gateway_ips.values()):
-        values.sort()
-
-    def inside(values, network):
-        first, last = int(network.network), int(network.broadcast or network[-1])
-        index = bisect_left(values, first)
-        return index < len(values) and values[index] <= last
-
-    found = []
-    queryset = Prefix.objects.restrict(user, 'view').exclude(status='container').select_related('vrf', 'vlan')
-    for prefix in queryset.order_by('vrf', 'prefix'):
-        network = prefix.prefix
-        if network.size < 4:
-            continue
-        group = (network.version, prefix.vrf_id)
-        if inside(used.get(group, []), network) and not inside(gateway_ips.get(group, []), network):
-            found.append(prefix)
+    with_gateway = _hosts(gateways.gateway_addresses())
+    queryset = model_of('ipam.prefix').objects.restrict(user, 'view').filter(pk__in=_prefixes_in_use())
+    found = [
+        prefix for prefix in queryset.select_related('vrf', 'vlan').order_by('vrf', 'prefix')
+        if not _any_inside(with_gateway, prefix.prefix, prefix.vrf_id)
+    ]
     return found[:LIMIT], len(found)
+
+
+def _hosts(addresses):
+    """{(IP version, VRF pk): [host as a number, ...]}, sorted, of these IP addresses."""
+    hosts = defaultdict(list)
+    for address, vrf_id in addresses.values_list('address', 'vrf_id'):
+        hosts[(address.version, vrf_id)].append(int(address.ip))
+    for values in hosts.values():
+        values.sort()
+    return hosts
+
+
+def _any_inside(hosts, network, vrf_id):
+    """True when one of the `hosts` is in this network."""
+    values = hosts.get((network.version, vrf_id), ())
+    index = bisect_left(values, network.first)
+    return index < len(values) and values[index] <= network.last
+
+
+def _prefixes_in_use():
+    """
+    Pks of the prefixes with addresses on interfaces. Reads every assigned IP
+    address, so the answer is kept until an address or prefix changes, an
+    hour at most (a bulk SQL change doesn't show in `last_updated`).
+    """
+    IPAddress, Prefix = model_of('ipam.ipaddress'), model_of('ipam.prefix')
+    state = []
+    for model in (IPAddress, Prefix):
+        found = model.objects.aggregate(count=Count('pk'), last=Max('last_updated'))
+        state += [str(found['count']), str(found['last'].timestamp() if found['last'] else 0)]
+    name = f"netbox_relationships:prefixes_in_use:{'-'.join(state)}"
+    pks = cache.get(name)
+    if pks is None:
+        used = _hosts(IPAddress.objects.filter(assigned_object_id__isnull=False))
+        pks = [
+            pk for pk, network, vrf_id in Prefix.objects.exclude(status='container').values_list(
+                'pk', 'prefix', 'vrf_id')
+            if network.size >= 4 and _any_inside(used, network, vrf_id)
+        ]
+        cache.set(name, pks, CACHE_SECONDS)
+    return pks
 
 
 def undirected_devices(user):
     """(devices whose network links all lack a direction, total)."""
     from .models import EdgeIndex
 
-    Device = _model('dcim.device')
+    Device = model_of('dcim.device')
     device_ct = ContentType.objects.get_for_model(Device)
     cables = EdgeIndex.objects.filter(origin='cables')
     loose, directed = set(), set()

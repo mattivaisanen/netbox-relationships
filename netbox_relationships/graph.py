@@ -15,9 +15,8 @@ from collections import defaultdict
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
-from django.utils.translation import gettext as _
 
-from . import integrations, settings
+from . import access, integrations, settings
 from .choices import ServiceKindChoices
 from .constants import MANUAL
 from .models import EdgeIndex
@@ -37,15 +36,17 @@ def key(ct_id, pk):
 
 
 def parse_key(value):
-    """(content type id, pk) from "12:34" or "dcim.device:34", or None."""
+    """(content type id, pk) from "12:34" or "dcim.device:34", or None when there is no such type."""
     try:
         type_part, pk = str(value).rsplit(':', 1)
         pk = int(pk)
+        if not 0 < pk < 2 ** 63:
+            return None  # not an id a database can hold
         if '.' in type_part:
             app_label, model_name = type_part.lower().split('.', 1)
             ct = ContentType.objects.get_by_natural_key(app_label, model_name)
             return ct.pk, pk
-        return int(type_part), pk
+        return ContentType.objects.get_for_id(int(type_part)).pk, pk
     except (ValueError, ContentType.DoesNotExist):
         return None
 
@@ -57,15 +58,19 @@ def object_key(obj):
 class Filters:
     """What a walk may follow."""
 
-    def __init__(self, derived=True, statuses=None, rtypes=None, impacting_only=False, exclude_pending=False):
+    def __init__(self, derived=True, statuses=None, rtypes=None, impacting_only=False, exclude_pending=False,
+                 user=None):
         self.derived = derived
         self.statuses = statuses
         self.rtypes = rtypes
         self.impacting_only = impacting_only
         # Leave out relationships still waiting for approval (see integrations.py).
         self.exclude_pending = exclude_pending
+        # Leave out relationships this user may not view. None: keep all.
+        self.user = user
 
     def apply(self, queryset):
+        queryset = access.limit_links(queryset, self.user)
         if not self.derived:
             queryset = queryset.filter(origin=MANUAL)
         if self.statuses:
@@ -219,9 +224,7 @@ def resolve(user, node_ids):
         model = ContentType.objects.get_for_id(ct_id).model_class()
         visible = {}
         if model is not None:
-            queryset = model.objects.all()
-            if hasattr(queryset, 'restrict') and user is not None:
-                queryset = queryset.restrict(user, 'view')
+            queryset = access.viewable(model, user)
             if model._meta.label_lower == 'dcim.device':
                 queryset = queryset.select_related('role')
             elif _is_component(model):
@@ -231,7 +234,7 @@ def resolve(user, node_ids):
             obj = visible.get(pk)
             if obj is None:
                 nodes[(ct_id, pk)] = {
-                    'id': key(ct_id, pk), 'label': _('Hidden object'), 'kind': '', 'group': 'hidden',
+                    'id': key(ct_id, pk), 'label': access.HIDDEN, 'kind': '', 'group': 'hidden',
                     'url': None, 'status': None, 'status_color': None, 'hidden': True,
                 }
                 continue
@@ -264,8 +267,19 @@ def _is_component(model):
     return issubclass(model, ComponentModel)
 
 
-def edge_dict(row, pending=()):
-    """One edge for the graph. `pending`: relationship ids waiting for approval."""
+def note_of(row, nodes):
+    """
+    The note of a row, blank when it could name a hidden object: a link
+    from NetBox names the interfaces at both ends.
+    """
+    ends = (row['source_type_id'], row['source_id']), (row['target_type_id'], row['target_id'])
+    if row['origin'] != MANUAL and any(nodes[end]['hidden'] for end in ends):
+        return ''
+    return row['note']
+
+
+def edge_dict(row, pending=(), note=''):
+    """One edge for the graph. `pending`: relationship ids waiting for approval; `note`: from note_of()."""
     return {
         'id': f"e{row['pk']}",
         'source': key(row['source_type_id'], row['source_id']),
@@ -283,7 +297,7 @@ def edge_dict(row, pending=()):
         'group': row['group'],
         'group_min': row['group_min'],
         'link_count': row['link_count'],
-        'note': row['note'],
+        'note': note,
         'pending': row['relationship_id'] in pending,
     }
 
@@ -317,7 +331,8 @@ def build(user, roots, direction=BOTH, depth=None, filters=None):
     roots = set(roots)
     depth = settings.depth(depth)
     filters = filters or Filters()
-    max_nodes = int(settings.get('max_nodes'))
+    filters.user = user
+    max_nodes = settings.get('max_nodes')
     hops, edges, truncated = {}, {}, False
     directions = (DOWN, UP) if direction == BOTH else (direction,)
     for each in directions:
@@ -341,7 +356,7 @@ def build(user, roots, direction=BOTH, depth=None, filters=None):
         out_nodes.append(node)
     shown = {node['id'] for node in out_nodes}
     pending = pending_ids(row['relationship_id'] for row in edges.values())
-    out_edges = [edge_dict(row, pending) for row in edges.values() if not shared_copy(row)]
+    out_edges = [edge_dict(row, pending, note_of(row, nodes)) for row in edges.values() if not shared_copy(row)]
     out_edges = [edge for edge in out_edges if edge['source'] in shown and edge['target'] in shown]
     return {
         'nodes': sorted(out_nodes, key=lambda n: (n['hops'], n['label'])),
@@ -351,17 +366,18 @@ def build(user, roots, direction=BOTH, depth=None, filters=None):
     }
 
 
-def neighbours(obj):
+def neighbours(obj, user):
     """
-    Rows touching one object for its Relationships tab and card:
-    {'needs': [...], 'needed_by': [...]} of (edge row, other end (ct, pk)).
+    Rows touching one object that the user may view, for its Relationships
+    tab and card: {'needs': [...], 'needed_by': [...]} of
+    (edge row, other end (ct, pk)).
     """
     ct = ContentType.objects.get_for_model(obj)
     me = (ct.pk, obj.pk)
     needs, needed_by = [], []
-    rows = EdgeIndex.objects.filter(
+    rows = access.limit_links(EdgeIndex.objects.filter(
         Q(source_type=ct, source_id=obj.pk) | Q(target_type=ct, target_id=obj.pk),
-    ).values(*EDGE_FIELDS)
+    ), user).values(*EDGE_FIELDS)
     for row in rows:
         src, tgt = (row['source_type_id'], row['source_id']), (row['target_type_id'], row['target_id'])
         if src == me:

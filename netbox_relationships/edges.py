@@ -18,16 +18,12 @@ from . import settings
 from .choices import StatusChoices
 from .constants import MANUAL
 from .derived import PROVIDERS
+from .lookups import content_type_of
 from .models import EdgeIndex, Relationship
 
 logger = logging.getLogger('netbox_relationships.edges')
 
 BATCH = 2000
-
-
-def _ct(label):
-    app_label, model_name = label.split('.')
-    return ContentType.objects.get_by_natural_key(app_label, model_name)
 
 
 def _manual_row(rel):
@@ -73,9 +69,9 @@ def _derived_rows(provider, ids=None):
         if not settings.derived_enabled(spec.key):
             continue
         rows.append(EdgeIndex(
-            source_type=_ct(edge.source_model), source_id=edge.source_id,
-            target_type=_ct(edge.target_model), target_id=edge.target_id,
-            origin=spec.key, owner_type=_ct(edge.owner_model or provider.owner), owner_id=edge.owner_id,
+            source_type=content_type_of(edge.source_model), source_id=edge.source_id,
+            target_type=content_type_of(edge.target_model), target_id=edge.target_id,
+            origin=spec.key, owner_type=content_type_of(edge.owner_model or provider.owner), owner_id=edge.owner_id,
             label=spec.label, reverse_label=spec.reverse_label,
             impact=spec.impact, symmetric=spec.symmetric, color=spec.color,
             group=edge.group, group_min=edge.group_min, link_count=edge.link_count, note=edge.note[:200],
@@ -107,7 +103,7 @@ def refresh(provider, ids):
         return
     with transaction.atomic():
         EdgeIndex.objects.filter(
-            origin__in=provider.keys, owner_type=_ct(provider.owner), owner_id__in=ids,
+            origin__in=provider.keys, owner_type=content_type_of(provider.owner), owner_id__in=ids,
         ).delete()
         EdgeIndex.objects.bulk_create(_derived_rows(provider, ids), batch_size=BATCH)
 

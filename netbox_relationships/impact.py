@@ -23,7 +23,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 from django.utils.translation import gettext as _
 
-from . import settings
+from . import access, settings
 from .choices import ImpactChoices, ImpactStateChoices, ServiceKindChoices, StatusChoices
 from .graph import EDGE_FIELDS, UP, Filters, _frontier_q, edges_from, key, resolve
 from .models import EdgeIndex
@@ -87,7 +87,9 @@ def analyse(user, failed, include_planned=None):
     """
     failed: iterable of (ct, pk). Returns a dict:
     {'failed': [...], 'affected': [...], 'summary': {...}, 'truncated': bool,
-    'links': {failed node: (all links, links that carry impact)}}.
+    'hidden_links': bool, 'links': {failed node: (all links, links that carry impact)}}.
+    Relationships the user may not view are left out; 'hidden_links' says
+    that there are some, so the result may be incomplete.
     Each affected entry has the node fields of graph.resolve() plus 'state',
     'hops' and 'chain' (the objects from it down to a failed one).
     """
@@ -96,8 +98,8 @@ def analyse(user, failed, include_planned=None):
     statuses = [StatusChoices.ACTIVE, StatusChoices.DECOMMISSIONING]
     if include_planned:
         statuses.append(StatusChoices.PLANNED)
-    filters = Filters(statuses=statuses, impacting_only=True, exclude_pending=True)
-    max_nodes = int(settings.get('max_nodes'))
+    filters = Filters(statuses=statuses, impacting_only=True, exclude_pending=True, user=user)
+    max_nodes = settings.get('max_nodes')
 
     failed = _with_stack_members(set(failed))
     state = {node: FAILED for node in failed}
@@ -171,7 +173,8 @@ def analyse(user, failed, include_planned=None):
         'affected': affected,
         'summary': _summary(affected),
         'truncated': truncated,
-        'links': _link_counts(failed) if not affected else {},
+        'hidden_links': access.has_hidden_links(user),
+        'links': _link_counts(failed, user) if not affected else {},
     }
 
 
@@ -205,18 +208,19 @@ def cut_links(failed, filters):
     return found
 
 
-def _link_counts(nodes):
+def _link_counts(nodes, user):
     """
     {node key: (links, links that carry impact upward)} for objects whose
     failure affected nothing, so the page can say why.
     """
     counts = {}
+    visible = access.limit_links(EdgeIndex.objects.all(), user)
     for node in nodes:
         ct_id, pk = node
-        touching = EdgeIndex.objects.filter(
+        touching = visible.filter(
             _frontier_q({node}, 'source') | _frontier_q({node}, 'target') | Q(hops__contains=[key(ct_id, pk)]),
         )
-        impacting = EdgeIndex.objects.filter(
+        impacting = visible.filter(
             _frontier_q({node}, 'target') | Q(hops__contains=[key(ct_id, pk)]), symmetric=False,
         ).exclude(impact=ImpactChoices.NONE)
         counts[key(ct_id, pk)] = (touching.count(), impacting.count())
@@ -296,6 +300,7 @@ def serializable(result):
             'tenants': result['summary']['tenants'],
         },
         'truncated': result['truncated'],
+        'hidden_links': result['hidden_links'],
         'links': {
             node: {'links': total, 'impacting': impacting} for node, (total, impacting) in result['links'].items()
         },

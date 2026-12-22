@@ -3,6 +3,8 @@
 {% load plugins %}
 {% load i18n %}
 
+{% block title %}{{ title }}{% endblock %}
+
 {% block content %}
 {% include 'netbox_relationships/inc/styles.html' %}
 <div class="row mb-3 nbrel-page">
@@ -13,13 +15,13 @@
         <tr>
           <th scope="row">{% trans "Reads" %}</th>
           <td>
-            {{ object.source|linkify|placeholder }} {{ object.type.forward_label }} {{ object.target|linkify|placeholder }}
-            <div class="small text-secondary">{{ object.target|placeholder }} {{ object.type.reverse_label }} {{ object.source|placeholder }}</div>
+            {% if hide_source %}{% trans "Hidden object" %}{% else %}{{ object.source|linkify|placeholder }}{% endif %} {{ object.type.forward_label }} {% if hide_target %}{% trans "Hidden object" %}{% else %}{{ object.target|linkify|placeholder }}{% endif %}
+            <div class="small text-secondary">{% if hide_target %}{% trans "Hidden object" %}{% else %}{{ object.target|placeholder }}{% endif %} {{ object.type.reverse_label }} {% if hide_source %}{% trans "Hidden object" %}{% else %}{{ object.source|placeholder }}{% endif %}</div>
           </td>
         </tr>
         <tr><th scope="row">{% trans "Type" %}</th><td>{{ object.type|linkify }}</td></tr>
-        <tr><th scope="row">{% trans "Source" %}</th><td>{{ object.source|linkify|placeholder }} <span class="text-muted">({{ object.source_type.name|bettertitle }})</span></td></tr>
-        <tr><th scope="row">{% trans "Target" %}</th><td>{{ object.target|linkify|placeholder }} <span class="text-muted">({{ object.target_type.name|bettertitle }})</span></td></tr>
+        <tr><th scope="row">{% trans "Source" %}</th><td>{% if hide_source %}{% trans "Hidden object" %}{% else %}{{ object.source|linkify|placeholder }}{% endif %} <span class="text-muted">({{ object.source_type.name|bettertitle }})</span></td></tr>
+        <tr><th scope="row">{% trans "Target" %}</th><td>{% if hide_target %}{% trans "Hidden object" %}{% else %}{{ object.target|linkify|placeholder }}{% endif %} <span class="text-muted">({{ object.target_type.name|bettertitle }})</span></td></tr>
         <tr><th scope="row">{% trans "Status" %}</th><td>{% badge object.get_status_display bg_color=object.get_status_color %}</td></tr>
         <tr><th scope="row">{% trans "Criticality" %}</th><td>{% badge object.get_criticality_display bg_color=object.get_criticality_color %}</td></tr>
         <tr><th scope="row">{% trans "Impact on failure" %}</th><td>{% badge object.get_effective_impact_display bg_color=object.get_effective_impact_color %}</td></tr>

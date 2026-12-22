@@ -19,6 +19,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from . import topology
 from .choices import ImpactChoices
+from .lookups import model_of
 
 EdgeSpec = namedtuple('EdgeSpec', 'key label reverse_label impact symmetric color')
 
@@ -53,10 +54,6 @@ IN_PREFIX = EdgeSpec('ip_prefix', 'is in', 'contains', ImpactChoices.NONE, False
 IN_VLAN = EdgeSpec('ip_prefix', 'is on', 'carries', ImpactChoices.NONE, False, 'c0c0c0')
 
 
-def model(label):
-    return apps.get_model(label)
-
-
 class Provider:
     """Base class: one owner model, edges built for a set of owners."""
     #: The model whose objects own the edges ('virtualization.virtualmachine').
@@ -78,7 +75,7 @@ class Provider:
         return [(self.owner, lambda obj: [obj.pk])]
 
     def owners(self, ids=None):
-        queryset = model(self.owner).objects.all()
+        queryset = model_of(self.owner).objects.all()
         return queryset if ids is None else queryset.filter(pk__in=ids)
 
     def build(self, ids=None):
@@ -147,7 +144,7 @@ class PowerCableProvider(Provider):
         ]
 
     def build(self, ids=None):
-        CableTermination = model('dcim.cabletermination')
+        CableTermination = model_of('dcim.cabletermination')
         rows = CableTermination.objects.all()
         if ids is not None:
             rows = rows.filter(cable_id__in=ids)
@@ -355,13 +352,34 @@ class IPPrefixProvider(Provider):
     specs = (IN_PREFIX,)
 
     def build(self, ids=None):
-        Prefix = model('ipam.prefix')
+        if ids is None:
+            yield from self._build_all()
+            return
+        Prefix = model_of('ipam.prefix')
         for ip in self.owners(ids).only('pk', 'address', 'vrf_id'):
             prefix_id = Prefix.objects.filter(
                 vrf_id=ip.vrf_id, prefix__net_contains_or_equals=str(ip.address.ip),
-            ).order_by('-_depth').values_list('pk', flat=True).first()
+            ).order_by('-_depth', 'pk').values_list('pk', flat=True).first()
             if prefix_id:
                 yield Edge(ip.pk, 'ipam.ipaddress', ip.pk, 'ipam.prefix', prefix_id, IN_PREFIX)
+
+    def _build_all(self):
+        """The same for every address, matched in memory: two queries instead of one per address."""
+        # {(VRF, IP version): {prefix length: {network as a number: prefix pk}}}
+        prefixes = {}
+        for pk, network, vrf_id in model_of('ipam.prefix').objects.order_by('pk').values_list(
+                'pk', 'prefix', 'vrf_id'):
+            lengths = prefixes.setdefault((vrf_id, network.version), {})
+            lengths.setdefault(network.prefixlen, {}).setdefault(network.first, pk)
+        # Longest first, so the first match is the most specific prefix.
+        ordered = {group: sorted(lengths.items(), reverse=True) for group, lengths in prefixes.items()}
+        for pk, address, vrf_id in self.owners().values_list('pk', 'address', 'vrf_id').iterator(chunk_size=2000):
+            host, bits = int(address.ip), 32 if address.version == 4 else 128
+            for length, networks in ordered.get((vrf_id, address.version), ()):
+                prefix_id = networks.get(host >> (bits - length) << (bits - length))
+                if prefix_id:
+                    yield Edge(pk, 'ipam.ipaddress', pk, 'ipam.prefix', prefix_id, IN_PREFIX)
+                    break
 
 
 #: The provider that reads network cables (rebuilt as a whole on any change).

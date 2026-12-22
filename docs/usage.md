@@ -25,8 +25,8 @@ by*, *peer of*). Upgrades never add, change or remove types. A type sets:
   (documentation only). Each relationship can set its own.
 - **Source / target types**: which objects may be linked. Empty allows any.
 - **Cardinality**: limits such as "a source has at most one target".
-- **Allow cycles**: off by default, so A → B → A is refused.
-- **Require description** and a **colour** for graphs.
+- **Allow loops**: off by default, so A → B → A is refused.
+- **Require a reason** and a **colour** for graphs.
 
 ## Adding relationships
 
@@ -146,7 +146,8 @@ none of its links carry impact.
 Each affected object shows the chain back to the failed object. The summary
 lists affected business services, owners and tenants. Choose **Maintenance**
 to plan downtime; the result is the same, only the wording changes.
-Relationships with status *planned* are left out unless you tick
+When some relationships are hidden from you, the page says that the result
+may be incomplete. Relationships with status *planned* are left out unless you tick
 **Include planned**. Relationships still waiting for approval in
 netbox-change-approval are always left out; graphs show them as orange
 dashed lines.

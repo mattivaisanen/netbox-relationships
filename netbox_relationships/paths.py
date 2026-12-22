@@ -103,9 +103,10 @@ def analyse(user, node):
     """
     filters = Filters(
         statuses=[StatusChoices.ACTIVE, StatusChoices.DECOMMISSIONING], impacting_only=True, exclude_pending=True,
+        user=user,
     )
-    hops, edges, truncated = walk({node}, DOWN, int(settings.get('max_depth')), filters,
-                                  int(settings.get('max_nodes')))
+    hops, edges, truncated = walk({node}, DOWN, settings.get('max_depth'), filters,
+                                  settings.get('max_nodes'))
     rows = [row for row in edges.values() if not row['symmetric']]
     if not rows:
         return {'chains': [], 'more': 0, 'single_points': [], 'spares': [], 'shared_cabling': [],

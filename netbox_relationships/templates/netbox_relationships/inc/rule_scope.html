@@ -18,6 +18,7 @@ place; the Result reloads whenever a field changes or a row goes.
               {% include 'netbox_relationships/inc/rule_scope_row.html' with exclude=row.exclude label=row.label picker=row.picker kind_groups=row.kind_groups %}
             {% endfor %}
           </div>
+          {% if form.kept_scope %}<div class="card-body text-secondary">{% blocktrans count n=form.kept_scope|length %}{{ n }} more object is hidden from you and is kept.{% plural %}{{ n }} more objects are hidden from you and are kept.{% endblocktrans %}</div>{% endif %}
           <div class="card-footer d-flex align-items-center gap-3">
             <button type="button" class="btn btn-primary flex-shrink-0"
                     hx-get="{% url 'plugins:netbox_relationships:rule_scope_row' %}" hx-include="#id_source_type"

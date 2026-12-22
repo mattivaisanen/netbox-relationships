@@ -51,7 +51,7 @@
       {% if targets %}
         <table class="table table-hover">
           {% for target in targets %}
-            <tr><td>{{ target|linkify }}</td><td class="text-secondary text-end">{{ target|meta:"verbose_name"|capfirst }}</td></tr>
+            <tr><td>{% if target.hidden %}{% trans "Hidden object" %}{% else %}{{ target.object|linkify }}{% endif %}</td><td class="text-secondary text-end">{{ target.object|meta:"verbose_name"|capfirst }}</td></tr>
           {% endfor %}
         </table>
       {% else %}
@@ -72,10 +72,10 @@
       <table class="table table-hover attr-table nbrel-attrs">
         <tr><th scope="row">{% trans "Object type" %}</th><td>{{ object.source_type.model_class|meta:"verbose_name"|capfirst }}</td></tr>
         {% for kind, objects in scope_include %}
-          <tr><th scope="row">{{ kind }}</th><td>{% for obj in objects %}{% if obj %}{{ obj|linkify }}{% else %}<span class="text-danger">{% trans "deleted" %}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
+          <tr><th scope="row">{{ kind }}</th><td>{% for item in objects %}{% if not item.object %}<span class="text-danger">{% trans "deleted" %}</span>{% elif item.hidden %}{% trans "Hidden object" %}{% else %}{{ item.object|linkify }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
         {% endfor %}
         {% for kind, objects in scope_exclude %}
-          <tr><th scope="row">{{ kind }} <span class="text-secondary fw-normal">({% trans "excluded" %})</span></th><td>{% for obj in objects %}{% if obj %}{{ obj|linkify }}{% else %}<span class="text-danger">{% trans "deleted" %}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
+          <tr><th scope="row">{{ kind }} <span class="text-secondary fw-normal">({% trans "excluded" %})</span></th><td>{% for item in objects %}{% if not item.object %}<span class="text-danger">{% trans "deleted" %}</span>{% elif item.hidden %}{% trans "Hidden object" %}{% else %}{{ item.object|linkify }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
         {% endfor %}
         {% if object.source_filter %}
           <tr><th scope="row">{% trans "Filter" %}</th><td><span class="font-monospace nbrel-wrap">{{ object.source_filter }}</span></td></tr>

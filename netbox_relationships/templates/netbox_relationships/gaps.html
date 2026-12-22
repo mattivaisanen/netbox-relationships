@@ -9,7 +9,7 @@
   <div class="col col-md-6">
     <div class="card">
       <h2 class="card-header" title="{% trans 'Enabled interfaces whose cable path ends before another interface' %}">
-        {% trans "Cable paths that stop early" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ paths_total }}</span>
+        {% trans "Cable Paths That Stop Early" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ paths_total }}</span>
       </h2>
       {% if paths %}
         <table class="table table-hover nbrel-links">
@@ -30,7 +30,7 @@
   <div class="col col-md-6">
     <div class="card">
       <h2 class="card-header" title="{% trans 'Prefixes with addresses on interfaces but no gateway address' %}">
-        {% trans "Prefixes without a gateway" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ prefixes_total }}</span>
+        {% trans "Prefixes Without a Gateway" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ prefixes_total }}</span>
       </h2>
       {% if prefixes %}
         <table class="table table-hover">
@@ -51,7 +51,7 @@
     </div>
     <div class="card">
       <h2 class="card-header" title="{% trans 'Devices whose network links could not be given a direction' %}">
-        {% trans "Devices without a direction" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ devices_total }}</span>
+        {% trans "Devices Without a Direction" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ devices_total }}</span>
       </h2>
       {% if devices %}
         <table class="table table-hover">

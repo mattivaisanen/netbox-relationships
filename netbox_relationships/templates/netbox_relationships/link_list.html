@@ -9,7 +9,7 @@
       <form method="post" action="{% url 'plugins:netbox_relationships:rebuild_index' %}" class="d-inline">
         {% csrf_token %}
         <button type="submit" class="btn btn-outline-secondary" title="{% trans 'Work out every link from NetBox data again, in the background. Runs nightly by itself.' %}">
-          <i class="mdi mdi-refresh" aria-hidden="true"></i> {% trans "Rebuild now" %}
+          <i class="mdi mdi-refresh" aria-hidden="true"></i> {% trans "Rebuild Now" %}
         </button>
       </form>
     </div>
@@ -18,23 +18,35 @@
 
 {% block content %}
 {% include 'netbox_relationships/inc/styles.html' %}
+<form method="get" class="card mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-end">
+      <div class="col-12 col-md-3">
+        <label class="form-label" for="nbrel-origin">{% trans "Origin" %}</label>
+        <select class="form-select" id="nbrel-origin" name="origin">
+          <option value="">{% trans "Any Origin" %} ({{ total }})</option>
+          {% for value, label, n in origins %}<option value="{{ value }}"{% if origin == value %} selected{% endif %}>{{ label }} ({{ n }})</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-3">
+        <label class="form-label" for="nbrel-impact">{% trans "Impact" %}</label>
+        <select class="form-select" id="nbrel-impact" name="impact">
+          <option value="">{% trans "Any Impact" %}</option>
+          <option value="hard"{% if impact == 'hard' %} selected{% endif %}>{% trans "Hard" %}</option>
+          <option value="soft"{% if impact == 'soft' %} selected{% endif %}>{% trans "Soft" %}</option>
+          <option value="none"{% if impact == 'none' %} selected{% endif %}>{% trans "None" %}</option>
+        </select>
+      </div>
+      <div class="col-auto btn-list">
+        <button type="submit" class="btn btn-primary">{% trans "Filter" %}</button>
+        <a href="?" class="btn btn-outline-secondary">{% trans "Clear" %}</a>
+      </div>
+    </div>
+  </div>
+</form>
 <div class="card nbrel-page">
   <h2 class="card-header" title="{% trans 'Every link: added by hand, by rules, and worked out from NetBox data' %}">
     {% trans "Links" %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ page.paginator.count }}</span>
-    <div class="card-actions d-flex gap-2">
-      <select class="form-select form-select-sm w-auto" onchange="window.location.search=this.value" aria-label="{% trans 'Origin' %}">
-        <option value="?{% if impact %}impact={{ impact }}{% endif %}">{% trans "Any origin" %} ({{ total }})</option>
-        {% for value, label, n in origins %}
-          <option value="?origin={{ value }}{% if impact %}&amp;impact={{ impact }}{% endif %}"{% if origin == value %} selected{% endif %}>{{ label }} ({{ n }})</option>
-        {% endfor %}
-      </select>
-      <select class="form-select form-select-sm w-auto" onchange="window.location.search=this.value" aria-label="{% trans 'Impact' %}">
-        <option value="?{% if origin %}origin={{ origin }}{% endif %}">{% trans "Any impact" %}</option>
-        <option value="?{% if origin %}origin={{ origin }}&amp;{% endif %}impact=hard"{% if impact == 'hard' %} selected{% endif %}>{% trans "Hard" %}</option>
-        <option value="?{% if origin %}origin={{ origin }}&amp;{% endif %}impact=soft"{% if impact == 'soft' %} selected{% endif %}>{% trans "Soft" %}</option>
-        <option value="?{% if origin %}origin={{ origin }}&amp;{% endif %}impact=none"{% if impact == 'none' %} selected{% endif %}>{% trans "None" %}</option>
-      </select>
-    </div>
   </h2>
   <div class="table-responsive">
     <table class="table table-hover">

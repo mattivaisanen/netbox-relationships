@@ -24,6 +24,13 @@ Changed:
 - Import accepts the same object types as the form, and only objects the
   user may view.
 - Needs Python 3.12, as NetBox 4.7 does.
+- All Links has one filter bar with Filter and Clear buttons. Saved
+  addresses keep working.
+- Impact shows as Hard, Soft or None. The forms explain what they mean.
+- The menu item Rules is now Relationship Rules, and headings and buttons
+  use the same capitals as NetBox.
+- The dependency graph uses NetBox's colors for links worked out from
+  NetBox data. Colors picked on a relationship type stay as they are.
 
 Fixed:
 
@@ -34,6 +41,9 @@ Fixed:
   API or import. Tiers that already share a role keep working until edited.
 - Addresses with an unknown object type or service no longer give a server
   error.
+- The rules list no longer has an Import button, and the network tiers list
+  no Edit Selected button: both led to a missing page.
+- The note above the network tiers list reads as one text.
 - The Gaps page and the rebuild of IP address links are faster on large
   networks.
 

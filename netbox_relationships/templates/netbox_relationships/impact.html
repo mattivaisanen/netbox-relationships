@@ -7,7 +7,7 @@
   {% if result %}
     <div class="btn-list">
       <a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_relationships:servicemap' %}?{% for k in object_keys %}failed={{ k }}{% if not forloop.last %}&amp;{% endif %}{% endfor %}">
-        <i class="mdi mdi-layers-outline" aria-hidden="true"></i> {% trans "Show on service map" %}
+        <i class="mdi mdi-layers-outline" aria-hidden="true"></i> {% trans "Show on Service Map" %}
       </a>
     </div>
   {% endif %}
@@ -98,7 +98,7 @@
 {% if result %}
   <div class="card nbrel-page">
     <h2 class="card-header">
-      {% if scenario == 'maintenance' %}{% trans "Affected during maintenance" %}{% else %}{% trans "Affected objects" %}{% endif %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ result.affected|length }}</span>
+      {% if scenario == 'maintenance' %}{% trans "Affected During Maintenance" %}{% else %}{% trans "Affected Objects" %}{% endif %}<span class="badge text-bg-secondary nbrel-count ms-2">{{ result.affected|length }}</span>
     </h2>
     {% if result.affected %}
       <div class="table-responsive">

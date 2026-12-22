@@ -32,9 +32,9 @@ class ImpactChoices(ChoiceSet):
     NONE = 'none'
 
     CHOICES = (
-        (HARD, _('Hard: source goes down'), 'red'),
-        (SOFT, _('Soft: source is degraded'), 'orange'),
-        (NONE, _('None: informational'), 'gray'),
+        (HARD, _('Hard'), 'red'),
+        (SOFT, _('Soft'), 'orange'),
+        (NONE, _('None'), 'gray'),
     )
 
 
@@ -105,7 +105,7 @@ class ImpactStateChoices(ChoiceSet):
     AT_RISK = 'at_risk'
 
     CHOICES = (
-        (FAILED, _('Failed'), 'black'),
+        (FAILED, _('Failed'), 'red'),
         (DOWN, _('Down'), 'red'),
         (DEGRADED, _('Degraded'), 'orange'),
         (AT_RISK, _('At risk'), 'yellow'),

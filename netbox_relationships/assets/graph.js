@@ -18,15 +18,28 @@
     other: 'gray', hidden: 'gray'
   };
 
-  function cssVar(name, fallback) {
-    var value = getComputedStyle(document.body).getPropertyValue('--tblr-' + name).trim();
-    return value || fallback;
+  // Line colour of links worked out from NetBox data, by kind. Other kinds
+  // are drawn in the muted colour.
+  var LINKS = {service_parent: 'teal', power: 'orange', logical_parent: 'purple'};
+
+  function cssVar(name) {
+    return getComputedStyle(document.body).getPropertyValue('--tblr-' + name).trim();
+  }
+
+  /*
+   * Line colour of one edge: the colour picked on the relationship type for
+   * links added by hand or by a rule, NetBox's own colours for the rest.
+   */
+  function lineColor(e) {
+    if ((e.origin === 'manual' || e.kind === 'rule') && e.color) { return '#' + e.color; }
+    if (e.kind === 'cables' && e.impact === 'hard') { return cssVar('blue'); }  // an uplink
+    return cssVar(LINKS[e.kind] || 'secondary');
   }
 
   function style() {
-    var surface = cssVar('bg-surface', '#ffffff');
-    var text = cssVar('body-color', '#1d273b');
-    var muted = cssVar('secondary', '#6c7a91');
+    var surface = cssVar('bg-surface');
+    var text = cssVar('body-color');
+    var muted = cssVar('secondary');
     var rules = [
       {
         selector: 'node',
@@ -36,7 +49,7 @@
           'color': text, 'border-width': 1.5, 'background-color': surface, 'border-color': muted
         }
       },
-      {selector: 'node[?root]', style: {'border-width': 3.5, 'border-color': cssVar('primary', '#00a3ff')}},
+      {selector: 'node[?root]', style: {'border-width': 3.5, 'border-color': cssVar('primary')}},
       {
         selector: 'edge',
         style: {
@@ -62,14 +75,14 @@
       {selector: 'edge[impact = "hard"][origin = "manual"]', style: {'width': 2.5}},
       // Waiting for approval in netbox-change-approval: drawn, but not counted in impact.
       {selector: 'edge[?pending]', style: {
-        'line-style': 'dashed', 'line-dash-pattern': [4, 4], 'line-color': cssVar('orange', '#f76707'),
-        'target-arrow-color': cssVar('orange', '#f76707')
+        'line-style': 'dashed', 'line-dash-pattern': [4, 4], 'line-color': cssVar('orange'),
+        'target-arrow-color': cssVar('orange')
       }},
       {selector: '.nbr-faded', style: {'opacity': 0.18}},
-      {selector: 'node.nbr-picked', style: {'border-width': 4, 'border-color': cssVar('yellow', '#f59f00')}}
+      {selector: 'node.nbr-picked', style: {'border-width': 4, 'border-color': cssVar('yellow')}}
     ];
     Object.keys(GROUPS).forEach(function (group) {
-      rules.push({selector: 'node[group = "' + group + '"]', style: {'border-color': cssVar(GROUPS[group], muted)}});
+      rules.push({selector: 'node[group = "' + group + '"]', style: {'border-color': cssVar(GROUPS[group])}});
     });
     return rules;
   }
@@ -210,7 +223,7 @@
     edges = combine(edges, data.parentOf);
     edges = edges.map(function (e) {
       var label = e.label + (e.link_count > 1 ? ' \u00d7' + e.link_count : '') + (e.note && e.origin === 'manual' ? ': ' + e.note : '');
-      return {data: Object.assign({}, e, {color: '#' + (e.color || '9e9e9e'), label: label, group: e.group || ''})};
+      return {data: Object.assign({}, e, {color: lineColor(e), label: label, group: e.group || ''})};
     });
     return nodes.concat(edges);
   }
@@ -357,7 +370,7 @@
         if (!cy || !data) { return; }
         var action = button.dataset.nbrAction;
         if (action === 'fit') { cy.fit(undefined, 30); }
-        if (action === 'png') { download('dependency-graph.png', 'image/png', cy.png({full: true, scale: 2, bg: cssVar('bg-surface', '#ffffff')})); }
+        if (action === 'png') { download('dependency-graph.png', 'image/png', cy.png({full: true, scale: 2, bg: cssVar('bg-surface')})); }
         if (action === 'json') { download('dependency-graph.json', 'application/json', JSON.stringify(data, null, 2)); }
         if (action === 'mermaid') { download('dependency-graph.mmd', 'text/plain', mermaid(data)); }
       });

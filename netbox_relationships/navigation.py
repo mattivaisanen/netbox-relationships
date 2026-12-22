@@ -21,7 +21,7 @@ menu = PluginMenu(
             ),
             PluginMenuItem(
                 link='plugins:netbox_relationships:relationshiprule_list',
-                link_text=_('Rules'),
+                link_text=_('Relationship Rules'),
                 permissions=['netbox_relationships.view_relationshiprule'],
                 buttons=_add(
                     'plugins:netbox_relationships:relationshiprule_add', 'netbox_relationships.add_relationshiprule',

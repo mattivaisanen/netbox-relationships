@@ -3,6 +3,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.shortcuts import render
 from django.urls import NoReverseMatch, reverse
 
+from netbox.object_actions import AddObject, BulkDelete, BulkEdit, BulkExport
 from netbox.views import generic
 from utilities.forms import restrict_form_fields
 from utilities.views import get_viewname, register_model_view
@@ -18,6 +19,8 @@ class RelationshipRuleListView(generic.ObjectListView):
     filterset = filtersets.RelationshipRuleFilterSet
     filterset_form = forms.RelationshipRuleFilterForm
     table = tables.RelationshipRuleTable
+    # Only the actions that have a page here.
+    actions = (AddObject, BulkExport, BulkEdit, BulkDelete)
 
 
 @register_model_view(RelationshipRule)

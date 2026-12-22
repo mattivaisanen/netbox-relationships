@@ -14,7 +14,7 @@ and are shown without an arrow.
 
 **Relationships → Relationship Types** lists the types. A new install
 gets four: *Depends on*, *Runs on*, *Connects to* and *Related to*.
-**Add common types** on that list adds seven more (*sends data to*,
+**Add Common Types** on that list adds seven more (*sends data to*,
 *backed up by*, *replicates to*, *managed by*, *monitored by*, *powered
 by*, *peer of*). Upgrades never add, change or remove types. A type sets:
 
@@ -60,7 +60,7 @@ cluster's hosts, a virtual chassis' members and a device's power supplies.
 
 **Relationships → All Links** lists every link: the ones added by hand and
 the ones worked out from NetBox, with their origin. Filter by origin or
-impact. **Rebuild now** works out every link from NetBox again, in
+impact. **Rebuild Now** works out every link from NetBox again, in
 NetBox's background worker (`netbox-rq` must be running); reload the page
 after a moment. The same runs nightly, and after `manage.py migrate` when
 the plugin's migrations ran or the index is empty.
@@ -114,7 +114,7 @@ devices that got no direction.
 - **Relationships tab**: three tables, *Needs*, *Needed by* and *Other
   links* (connections and notes with no impact), each mixing manual links
   and links from NetBox with their origin. A card with many links lists
-  them by kind with a count; click a line to see them. Below them, **Path to the top**:
+  them by kind with a count; click a line to see them. Below them, **Path to the Top**:
   every chain of things the object stands on, its **single points of
   failure** (one of them failing takes it down) and what is **redundant**
   (one failing leaves it at risk).

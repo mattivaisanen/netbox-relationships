@@ -34,7 +34,7 @@ class RelationshipTypeForm(OrganizationalModelForm):
         FieldSet('name', 'slug', 'forward_label', 'reverse_label', 'color', 'description', 'tags',
                  name=_('Relationship type')),
         FieldSet('category', 'impact', 'symmetric', 'allow_cycles', 'cardinality', 'require_description',
-                 name=_('Behaviour')),
+                 name=_('Behavior')),
         FieldSet('source_types', 'target_types', name=_('Allowed objects')),
     )
 
@@ -85,7 +85,7 @@ class RelationshipTypeFilterForm(OrganizationalModelFilterSetForm):
     model = RelationshipType
     fieldsets = (
         FieldSet('q', 'filter_id', 'tag'),
-        FieldSet('category', 'impact', 'symmetric', 'allow_cycles', name=_('Behaviour')),
+        FieldSet('category', 'impact', 'symmetric', 'allow_cycles', name=_('Behavior')),
     )
     category = forms.MultipleChoiceField(label=_('Category'), choices=CategoryChoices, required=False)
     impact = forms.MultipleChoiceField(label=_('Impact'), choices=ImpactChoices, required=False)

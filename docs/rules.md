@@ -13,7 +13,7 @@ Typical uses:
 
 ## Adding a rule
 
-**Relationships → Rules → Add**:
+**Relationships → Relationship Rules → Add**:
 
 1. **Object type**: the kind of objects the rule picks.
 2. **Scope**: rows of *include or exclude*, a kind, and objects. For
@@ -58,4 +58,4 @@ more: a site row whose site is gone matches nothing.
 
 A rule is checked again when one of its objects is saved. Changes to the
 scope objects themselves (a cluster moved to another site) are picked up
-by the nightly rebuild, or right away with **All links → Rebuild now**.
+by the nightly rebuild, or right away with **All Links → Rebuild Now**.

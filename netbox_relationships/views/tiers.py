@@ -1,5 +1,6 @@
 """Pages of network tiers."""
 
+from netbox.object_actions import AddObject, BulkDelete, BulkExport, BulkImport
 from netbox.views import generic
 from utilities.views import register_model_view
 
@@ -13,6 +14,8 @@ class NetworkTierListView(generic.ObjectListView):
     filterset = filtersets.NetworkTierFilterSet
     filterset_form = forms.NetworkTierFilterForm
     table = tables.NetworkTierTable
+    # Only the actions that have a page here.
+    actions = (AddObject, BulkImport, BulkExport, BulkDelete)
     template_name = 'netbox_relationships/networktier_list.html'
 
 

@@ -172,7 +172,7 @@ never have links.
 - **After `migrate`** the index is rebuilt only when this plugin's
   migrations were in the plan or the index is empty. netbox-docker runs
   `migrate` on every start, so a plain restart skips the rebuild.
-- **Rebuild now** enqueues `RebuildRelationshipIndexJob` instead of
+- **Rebuild Now** enqueues `RebuildRelationshipIndexJob` instead of
   rebuilding in the request, and skips it when one is already pending or
   running.
 

@@ -52,7 +52,8 @@ class RelationshipType(OrganizationalModel):
     )
     impact = models.CharField(
         verbose_name=_('impact'), max_length=10, choices=ImpactChoices, default=ImpactChoices.HARD,
-        help_text=_('What happens to the source when the target fails.'),
+        help_text=_('What happens to the source when the target fails. Hard: it goes down. Soft: it is degraded. '
+                    'None: nothing.'),
     )
     symmetric = models.BooleanField(
         verbose_name=_('symmetric'), default=False,
@@ -111,7 +112,8 @@ class Relationship(PrimaryModel):
     )
     impact = models.CharField(
         verbose_name=_('impact'), max_length=10, choices=ImpactChoices, blank=True,
-        help_text=_("What happens to the source when the target fails. Empty: the type's default."),
+        help_text=_("What happens to the source when the target fails. Hard: it goes down. Soft: it is degraded. "
+                    "None: nothing. Empty: the type's default."),
     )
     label = models.CharField(
         verbose_name=_('label'), max_length=100, blank=True,
@@ -297,7 +299,8 @@ class RelationshipRule(PrimaryModel):
     )
     impact = models.CharField(
         verbose_name=_('impact'), max_length=10, choices=ImpactChoices, blank=True,
-        help_text=_("What happens to an object when what it needs fails. Empty: the type's default."),
+        help_text=_("What happens to an object when what it needs fails. Hard: it goes down. Soft: it is degraded. "
+                    "None: nothing. Empty: the type's default."),
     )
     label = models.CharField(verbose_name=_('label'), max_length=100, blank=True)
     group = models.CharField(

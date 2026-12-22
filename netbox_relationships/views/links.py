@@ -76,8 +76,8 @@ class RebuildIndexView(PluginView):
         if not rebuild_waiting():
             RebuildRelationshipIndexJob.enqueue(user=request.user)
             messages.success(request, _(
-                'Rebuild started in the background. Reload this page in a moment to see the links.'
+                'The links are being rebuilt in the background. Reload this page in a moment to see them.'
             ))
         else:
-            messages.info(request, _('A rebuild is already waiting or running.'))
+            messages.info(request, _('The links are already being rebuilt.'))
         return redirect('plugins:netbox_relationships:link_list')

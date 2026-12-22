@@ -118,6 +118,6 @@ class RuleDirectionChoices(ChoiceSet):
     NEEDED_BY = 'needed_by'
 
     CHOICES = (
-        (NEEDS, _('Matching objects need the targets')),
-        (NEEDED_BY, _('The targets need the matching objects')),
+        (NEEDS, _('The matching objects depend on the targets')),
+        (NEEDED_BY, _('The targets depend on the matching objects')),
     )

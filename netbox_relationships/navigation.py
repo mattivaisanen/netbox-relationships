@@ -54,7 +54,7 @@ menu = PluginMenu(
             ),
             PluginMenuItem(
                 link='plugins:netbox_relationships:gaps',
-                link_text=_('Gaps'),
+                link_text=_('Missing Information'),
                 permissions=['netbox_relationships.view_relationship'],
             ),
         )),

@@ -328,7 +328,7 @@
         var title = document.createElement('strong');
         title.textContent = n.label;
         card.appendChild(title);
-        [n.kind, n.status ? 'Status: ' + n.status : null, n.hops ? n.hops + ' hop(s) away' : 'This object']
+        [n.kind, n.status ? 'Status: ' + n.status : null, n.hops ? n.hops + (n.hops === 1 ? ' step away' : ' steps away') : 'This object']
           .filter(Boolean).forEach(function (line) {
             var div = document.createElement('div');
             div.textContent = line;

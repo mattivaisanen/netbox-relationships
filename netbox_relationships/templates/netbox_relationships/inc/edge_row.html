@@ -21,7 +21,7 @@
   </td>
   <td class="nbrel-col-meta">
     {% if row.impact_value != 'none' %}<span class="badge text-bg-{{ row.impact.1 }}" title="{{ row.impact.0 }}">{% if row.impact_value == 'hard' %}{% trans "Hard" %}{% else %}{% trans "Soft" %}{% endif %}</span>{% endif %}
-    {% if row.group %}<span class="badge text-bg-secondary" title="{% blocktrans with n=row.group_min %}Redundancy group: needs at least {{ n }}{% endblocktrans %}"><i class="mdi mdi-shield-half-full" aria-hidden="true"></i> {{ row.group }}</span>{% endif %}
+    {% if row.group %}<span class="badge text-bg-secondary" title="{% blocktrans with n=row.group_min %}Redundancy group: at least {{ n }} required{% endblocktrans %}"><i class="mdi mdi-shield-half-full" aria-hidden="true"></i> {{ row.group }}</span>{% endif %}
     <div class="small text-secondary">
       {% if row.manual %}<a href="{% url 'plugins:netbox_relationships:relationship' pk=row.relationship_id %}">{% trans "Manual" %}</a>{% else %}{{ row.origin }}{% endif %}
     </div>

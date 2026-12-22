@@ -46,7 +46,7 @@ class ListAndTierTests(TestCase):
         response = self.client.post(
             reverse('plugins-api:netbox_relationships-api:networktier-list'),
             {'name': 'Edge', 'slug': 'edge', 'level': 2, 'roles': [role.pk]}, content_type='application/json')
-        self.assertContains(response, 'Already in another tier', status_code=400)
+        self.assertContains(response, 'already belong to another tier', status_code=400)
 
     def test_all_links_filters_by_origin_and_impact(self):
         app, db = make_devices('app', 'db')

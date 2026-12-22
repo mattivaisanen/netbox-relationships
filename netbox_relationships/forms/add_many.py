@@ -53,10 +53,10 @@ class EffectChoices:
     """The add form's "if it fails" question, mapped to impact."""
     DEFAULT = ''
     CHOICES = (
-        (ImpactChoices.HARD, _('stops working')),
-        (ImpactChoices.SOFT, _('works, but worse')),
-        (ImpactChoices.NONE, _('is not affected (a note only)')),
-        (DEFAULT, _("as the relationship type says")),
+        (ImpactChoices.HARD, _('goes down')),
+        (ImpactChoices.SOFT, _('works with reduced quality')),
+        (ImpactChoices.NONE, _('is not affected')),
+        (DEFAULT, _('use the default of the relationship type')),
     )
 
 
@@ -67,21 +67,23 @@ class RelationshipAddManyForm(forms.Form):
     """
     direction = forms.ChoiceField(
         label=_('This object'), widget=forms.RadioSelect,
-        choices=(('needs', _('needs these')), ('needed_by', _('is needed by these'))),
+        choices=(('needs', _('requires these objects')), ('needed_by', _('is required by these objects'))),
     )
     target_type = forms.ModelChoiceField(label=_('Object type'), queryset=ContentType.objects.none())
     targets = DynamicModelMultipleChoiceField(label=_('Objects'), queryset=Device.objects.none(), required=False)
     type = forms.ModelChoiceField(label=_('Relationship type'), queryset=RelationshipType.objects.none())
-    impact = forms.ChoiceField(label=_('If what is needed fails, what needs it'), choices=EffectChoices.CHOICES,
+    impact = forms.ChoiceField(label=_('If the required object fails, the dependent '
+                                       'object'), choices=EffectChoices.CHOICES,
                                required=False, widget=forms.RadioSelect)
     redundant = forms.BooleanField(
-        label=_('These back each other up'), required=False,
-        help_text=_('Put the new links in one redundancy group, such as two uplinks or two database replicas.'),
+        label=_('These objects replace each other if one fails'), required=False,
+        help_text=_('Add the new links to one redundancy group. For example, two uplinks or two database '
+                    'replicas.'),
     )
     group = forms.CharField(label=_('Group name'), max_length=50, required=False, initial='redundant')
-    group_min = forms.IntegerField(label=_('Needs at least'), min_value=1, initial=1, required=False)
+    group_min = forms.IntegerField(label=_('Minimum required'), min_value=1, initial=1, required=False)
     label = forms.CharField(label=_('Label'), max_length=100, required=False,
-                            help_text=_('What the links are for, such as "SQL for reporting".'))
+                            help_text=_('The purpose of the links, for example "SQL for reporting".'))
     status = forms.ChoiceField(label=_('Status'), choices=StatusChoices, initial=StatusChoices.ACTIVE)
     criticality = forms.ChoiceField(label=_('Criticality'), choices=CriticalityChoices,
                                     initial=CriticalityChoices.MEDIUM)
@@ -109,5 +111,5 @@ class RelationshipAddManyForm(forms.Form):
     def clean(self):
         data = super().clean()
         if data.get('redundant') and not data.get('group'):
-            self.add_error('group', _('Give the group a name.'))
+            self.add_error('group', _('Enter a name for the group.'))
         return data

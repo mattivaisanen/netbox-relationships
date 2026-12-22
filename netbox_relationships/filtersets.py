@@ -48,7 +48,8 @@ class RelationshipFilterSet(PrimaryModelFilterSet):
     source_type = ContentTypeFilter()
     target_type = ContentTypeFilter()
     object = django_filters.CharFilter(
-        method='filter_object', label=_('Either end, as "dcim.device:42" or "<content type id>:42"'),
+        method='filter_object', label=_('Source or target, in the format "dcim.device:42" or "<content type '
+                                        'id>:42"'),
     )
 
     class Meta:

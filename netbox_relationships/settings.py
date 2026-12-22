@@ -116,6 +116,6 @@ def depth(requested=None):
 def check_settings(app_configs, **kwargs):
     """Warns about wrong values. Runs with manage.py commands; no database queries."""
     return [
-        Warning(f"{PLUGIN}: '{name}' must be {expected}. The default is used instead.", id=f'{PLUGIN}.W001')
+        Warning(f"{PLUGIN}: '{name}' must be {expected}. The default value is used.", id=f'{PLUGIN}.W001')
         for name, (_valid, expected) in RULES.items() if not _usable(name, get_plugin_config(PLUGIN, name))
     ]

@@ -16,10 +16,10 @@
 {% block content %}
 {% include 'netbox_relationships/inc/styles.html' %}
 {% if result.hidden_links %}
-  <div class="alert alert-info" role="alert"><i class="mdi mdi-eye-off" aria-hidden="true"></i> {% trans "Some relationships are hidden from you, so this result may be incomplete." %}</div>
+  <div class="alert alert-info" role="alert"><i class="mdi mdi-eye-off" aria-hidden="true"></i> {% trans "You do not have permission to view some relationships, so this result may be incomplete." %}</div>
 {% endif %}
 {% if result.truncated %}
-  <div class="alert alert-warning" role="alert"><i class="mdi mdi-alert" aria-hidden="true"></i> {% trans "Too many affected objects: the result was cut short." %}</div>
+  <div class="alert alert-warning" role="alert"><i class="mdi mdi-alert" aria-hidden="true"></i> {% trans "There are too many affected objects. This result is incomplete." %}</div>
 {% endif %}
 <div class="row mb-3 nbrel-page">
   <div class="col col-md-6">
@@ -27,13 +27,13 @@
       <h2 class="card-header">{% trans "Scenario" %}</h2>
       <table class="table table-hover attr-table nbrel-attrs">
         <tr>
-          <th scope="row">{% trans "Fails" %}</th>
+          <th scope="row">{% trans "Failed objects" %}</th>
           <td>
             {% for node in result.failed %}
               {% if node.url %}<a href="{{ node.url }}">{{ node.label }}</a>{% else %}{{ node.label }}{% endif %}
               <span class="text-secondary small">{{ node.kind }}</span>{% if not forloop.last %}<br>{% endif %}
             {% empty %}
-              <span class="text-secondary">{% trans "Nothing yet. Add an object below, or use the Impact button on any object's page." %}</span>
+              <span class="text-secondary">{% trans "No objects yet. Add an object below, or click Impact on the page of any object." %}</span>
             {% endfor %}
             {% for k in object_keys %}<input type="hidden" name="object" value="{{ k }}">{% endfor %}
           </td>
@@ -43,7 +43,7 @@
           <td>
             <div class="d-flex gap-2">
               {{ add_form.object_type }}
-              <input type="text" name="name" class="form-control" placeholder="{% trans 'Name, label or #ID' %}" aria-label="{% trans 'Name' %}">
+              <input type="text" name="name" class="form-control" placeholder="{% trans 'Name, label or # and the ID' %}" aria-label="{% trans 'Name' %}">
             </div>
           </td>
         </tr>
@@ -62,7 +62,7 @@
             <input type="hidden" name="planned" value="off">
             <div class="form-check mb-0">
               <input class="form-check-input" type="checkbox" id="nbrel-planned" name="planned" value="on"{% if include_planned %} checked{% endif %}>
-              <label class="form-check-label" for="nbrel-planned">{% trans "Count them" %}</label>
+              <label class="form-check-label" for="nbrel-planned">{% trans "Include" %}</label>
             </div>
           </td>
         </tr>
@@ -82,7 +82,7 @@
         <table class="table table-hover attr-table nbrel-attrs">
           <tr><th scope="row">{% trans "Down" %}</th><td><span class="badge text-bg-red">{{ result.summary.down }}</span></td></tr>
           <tr><th scope="row">{% trans "Degraded" %}</th><td><span class="badge text-bg-orange">{{ result.summary.degraded }}</span></td></tr>
-          <tr><th scope="row">{% trans "At risk" %}</th><td><span class="badge text-bg-yellow">{{ result.summary.at_risk }}</span> <span class="text-secondary small">{% trans "still working, without a spare" %}</span></td></tr>
+          <tr><th scope="row">{% trans "At risk" %}</th><td><span class="badge text-bg-yellow">{{ result.summary.at_risk }}</span> <span class="text-secondary small">{% trans "still working, but without redundancy" %}</span></td></tr>
           <tr>
             <th scope="row">{% trans "Business services" %}</th>
             <td>{% for entry in result.summary.business_services %}{% if entry.url %}<a href="{{ entry.url }}">{{ entry.label }}</a>{% else %}{{ entry.label }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}{{ ''|placeholder }}{% endfor %}</td>
@@ -103,7 +103,7 @@
     {% if result.affected %}
       <div class="table-responsive">
         <table class="table table-hover">
-          <thead><tr><th>{% trans "Object" %}</th><th>{% trans "Kind" %}</th><th>{% trans "Effect" %}</th><th>{% trans "Why" %}</th></tr></thead>
+          <thead><tr><th>{% trans "Object" %}</th><th>{% trans "Type" %}</th><th>{% trans "Effect" %}</th><th>{% trans "Reason" %}</th></tr></thead>
           {% regroup result.affected by cause as causes %}
           {% for group in causes %}
             <tbody>
@@ -124,15 +124,15 @@
       </div>
     {% else %}
       <div class="card-body text-muted">
-        {% trans "Nothing else is affected." %}
+        {% trans "No other objects are affected." %}
         {% for node in result.failed %}{% with counts=result.links|get_item:node.id %}{% if counts %}
           <div class="mt-1">
             {% if counts.0 == 0 %}
-              {% blocktrans with name=node.label %}{{ name }} has no links yet. Add relationships or rules, or tag the gateway address of its network so its cables count (see the plugin's documentation).{% endblocktrans %}
+              {% blocktrans with name=node.label %}{{ name }} has no links yet. Add relationships or rules. To include its cables, add a tag to the gateway address of its network. For more information, see the documentation of the plugin.{% endblocktrans %}
             {% elif counts.1 == 0 %}
-              {% blocktrans with name=node.label total=counts.0 %}{{ name }} has {{ total }} links, but nothing depends on it through them: they carry no impact (such as "connects to" or "related to").{% endblocktrans %}
+              {% blocktrans with name=node.label total=counts.0 %}{{ name }} has {{ total }} links, but no objects depend on it. These links have no impact, for example "connects to" or "related to".{% endblocktrans %}
             {% else %}
-              {% blocktrans with name=node.label %}Everything that depends on {{ name }} has a spare or only depends on it through planned links.{% endblocktrans %}
+              {% blocktrans with name=node.label %}All objects that depend on {{ name }} have redundancy, or depend on it only through planned links.{% endblocktrans %}
             {% endif %}
           </div>
         {% endif %}{% endwith %}{% endfor %}

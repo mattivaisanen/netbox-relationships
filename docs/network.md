@@ -28,7 +28,7 @@ Traffic between different prefixes goes through the device that holds the
 gateway, so a gateway in another prefix needs no extra links.
 
 Where there is no gateway at all, links stay **connects to**: no
-direction, no impact. The **Gaps** page lists those places.
+direction, no impact. The **Missing Information** page lists those places.
 
 ## Overriding the direction
 
@@ -69,7 +69,7 @@ cabled to two members is at risk when one fails and down when both do.
 
 ## Skipped and optional
 
-- Disabled interfaces and incomplete cable paths make no link. The **Gaps**
+- Disabled interfaces and incomplete cable paths make no link. The **Missing Information**
   page lists paths that stop early.
 - Management-only interfaces make no uplink. With the `management` derived
   kind switched on, they and console cables make an **is managed via** link

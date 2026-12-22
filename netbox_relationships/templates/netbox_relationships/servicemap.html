@@ -16,7 +16,7 @@
 
 {% if result %}
   <div class="alert alert-info d-flex flex-wrap gap-3 align-items-center">
-    <strong>{% trans "Impact overlay" %}:</strong>
+    <strong>{% trans "Show impact" %}:</strong>
     <span>{% for node in result.failed %}{{ node.label }}{% if not forloop.last %}, {% endif %}{% endfor %} {% trans "fails" %}</span>
     <span class="text-danger fw-semibold">{{ result.summary.down }} {% trans "down" %}</span>
     <span class="text-warning fw-semibold">{{ result.summary.degraded }} {% trans "degraded" %}</span>
@@ -45,7 +45,7 @@
         {% endif %}
       {% empty %}
         <span class="text-muted">
-          {% trans "No logical services yet. The service map starts from a business service or application and draws everything it needs, layer by layer. Add one, then link it to the VMs, devices or NetBox services it runs on." %}
+          {% trans "There are no logical services yet. The service map starts from a business service or application and shows everything that it depends on, in layers. Add a service, and then link it to the virtual machines, devices or NetBox services that it runs on." %}
           <a href="{% url 'plugins:netbox_relationships:logicalservice_add' %}">{% trans "Add a logical service" %}</a>
         </span>
       {% endfor %}
@@ -60,6 +60,6 @@
     </div>
   {% endfor %}
 </div>
-{% if map.truncated %}<div class="alert alert-warning mt-3">{% trans "Too many objects: the map was cut short." %}</div>{% endif %}
-<p class="small text-muted mt-2">{% trans "Shows logical services and everything they need, found through their relationships. Layers come from object type and can be changed in settings." %}</p>
+{% if map.truncated %}<div class="alert alert-warning mt-3">{% trans "There are too many objects, so the map is incomplete." %}</div>{% endif %}
+<p class="small text-muted mt-2">{% trans "Shows logical services and all objects that they depend on. The layer of an object is based on its type. You can change the layers in the settings." %}</p>
 {% endblock %}

@@ -6,12 +6,12 @@ from netbox_relationships.edges import rebuild
 
 class Command(BaseCommand):
     help = (
-        'Rebuild the index of all relationships and of the links worked out from NetBox data. '
-        'Run after changing the "derived" setting, or if graphs look out of date.'
+        'Rebuild the index of all relationships and of the links that come from NetBox data. Run this '
+        'command after you change the "derived" setting, or if the graphs are not up to date.'
     )
 
     def handle(self, *args, **options):
         counts = rebuild()
         for origin, count in sorted(counts.items()):
             self.stdout.write(f'{origin}: {count}')
-        self.stdout.write(self.style.SUCCESS(f'Done: {sum(counts.values())} edges.'))
+        self.stdout.write(self.style.SUCCESS(f'Done. Links: {sum(counts.values())}.'))

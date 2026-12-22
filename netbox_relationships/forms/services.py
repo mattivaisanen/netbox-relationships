@@ -39,7 +39,7 @@ class LogicalServiceForm(TenancyForm, PrimaryModelForm):
 
 
 class LogicalServiceBulkEditForm(PrimaryModelBulkEditForm):
-    kind = forms.ChoiceField(label=_('Kind'), choices=add_blank_choice(ServiceKindChoices), required=False)
+    kind = forms.ChoiceField(label=_('Type'), choices=add_blank_choice(ServiceKindChoices), required=False)
     parent = DynamicModelChoiceField(label=_('Part of'), queryset=LogicalService.objects.all(), required=False)
     status = forms.ChoiceField(label=_('Status'), choices=add_blank_choice(StatusChoices), required=False)
     criticality = forms.ChoiceField(
@@ -54,7 +54,7 @@ class LogicalServiceBulkEditForm(PrimaryModelBulkEditForm):
 
 
 class LogicalServiceImportForm(PrimaryModelImportForm):
-    kind = CSVChoiceField(label=_('Kind'), choices=ServiceKindChoices, required=False)
+    kind = CSVChoiceField(label=_('Type'), choices=ServiceKindChoices, required=False)
     parent = CSVModelChoiceField(
         label=_('Part of'), queryset=LogicalService.objects.all(), to_field_name='name', required=False,
     )
@@ -78,7 +78,7 @@ class LogicalServiceFilterForm(TenancyFilterForm, PrimaryModelFilterSetForm):
         FieldSet('kind', 'parent_id', 'status', 'criticality', name=_('Service')),
         FieldSet('tenant_group_id', 'tenant_id', name=_('Tenancy')),
     )
-    kind = forms.MultipleChoiceField(label=_('Kind'), choices=ServiceKindChoices, required=False)
+    kind = forms.MultipleChoiceField(label=_('Type'), choices=ServiceKindChoices, required=False)
     parent_id = DynamicModelMultipleChoiceField(
         label=_('Part of'), queryset=LogicalService.objects.all(), required=False,
     )

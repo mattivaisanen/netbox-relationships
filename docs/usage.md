@@ -30,11 +30,11 @@ by*, *peer of*). Upgrades never add, change or remove types. A type sets:
 
 ## Adding relationships
 
-- From any object's page: **Needs…** or **Needed by…** on the
+- From any object's page: **Needs…** or **Required by…** on the
   Relationships card (or *Add what it needs* / *Add what needs it* on the
   Relationships tab). Pick an object type and any number of objects; one
   relationship is made for each. The form asks what happens when what is
-  needed fails: *stops working* (hard), *works, but worse* (soft) or *not
+  needed fails: *goes down* (hard), *works with reduced quality* (soft) or *not
   affected* (none).
 - From **Relationships → Manual Relationships → Add**: one relationship,
   both ends from any object type.
@@ -48,10 +48,10 @@ Each relationship can have a **label**, a few words on what it is for
 ## Redundancy
 
 Links from the same object with the same **redundancy group** name back
-each other up. **Needs at least** says how many of them must work. With
+each other up. **Minimum required** says how many of them must work. With
 two database replicas in group *databases* needing 1, losing one leaves
 the application **at risk** (still working, without a spare); losing both
-takes it **down**. In the add form, tick *These back each other up*.
+takes it **down**. In the add form, tick *These objects replace each other if one fails*.
 
 Links from NetBox use groups by themselves: a switch's uplinks, a
 cluster's hosts, a virtual chassis' members and a device's power supplies.
@@ -74,7 +74,7 @@ part of that delete: no separate approval is needed for them.
 **Relationships → Logical services** holds things that have no NetBox
 object of their own:
 
-| Kind | For |
+| Type | For |
 |---|---|
 | Business service | What users or customers rely on, such as online ordering. |
 | Application | A piece of software that delivers part of a business service. |
@@ -111,7 +111,7 @@ devices that got no direction.
 - **Relationships card** (right column): how many objects this one needs,
   how many need it and how many other links it has, and buttons to add
   links or open the graph.
-- **Relationships tab**: three tables, *Needs*, *Needed by* and *Other
+- **Relationships tab**: three tables, *Requires*, *Required by* and *Other
   links* (connections and notes with no impact), each mixing manual links
   and links from NetBox with their origin. A card with many links lists
   them by kind with a count; click a line to see them. Below them, **Path to the Top**:

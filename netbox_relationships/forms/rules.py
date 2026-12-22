@@ -44,12 +44,12 @@ class RelationshipRuleForm(PrimaryModelForm):
     """
     source_type = ContentTypeChoiceField(
         label=_('Object type'), queryset=ContentType.objects.none(), widget=HTMXSelect(),
-        help_text=_('The kind of objects the rule picks.'),
+        help_text=_('The type of objects that the rule applies to.'),
     )
     source_filter = forms.CharField(
         label=_('Filter'), max_length=1000, required=False,
-        help_text=_('Optional extra condition: filter the list view of that type, then paste its address '
-                    '(or the part after "?").'),
+        help_text=_('Optional. Filter the list of this object type in NetBox. Then copy the address of the '
+                    'list, or the part after the "?", and paste it here.'),
     )
     target_type = ContentTypeChoiceField(
         label=_('Target type'), queryset=ContentType.objects.none(), widget=HTMXSelect(),
@@ -115,8 +115,9 @@ class RelationshipRuleForm(PrimaryModelForm):
         kept = len(set(current) - self.editable_targets)
         if kept:
             self.fields['targets'].help_text = ngettext(
-                '%(n)d more target, of another type or hidden from you, is kept.',
-                '%(n)d more targets, of other types or hidden from you, are kept.', kept) % {'n': kept}
+                '%(n)d more target is kept. It has another type, or you do not have permission to view it.',
+                '%(n)d more targets are kept. They have another type, or you do not have permission to view '
+                'them.', kept) % {'n': kept}
         if content_type is not None and content_type.model_class() is not None:
             self.fields['targets'].queryset = content_type.model_class().objects.all()
             self.fields['targets'].required = not kept
@@ -175,7 +176,7 @@ class RelationshipRuleForm(PrimaryModelForm):
             if exclude:
                 both = set(self.cleaned_data.get(name) or ()) & set(self.cleaned_data.get(scope_field(label)) or ())
                 if both:
-                    self.add_error(name, _('Included and excluded at once: {objects}.').format(
+                    self.add_error(name, _('These objects are both included and excluded: {objects}.').format(
                         objects=', '.join(str(obj) for obj in both)))
         return self.cleaned_data
 

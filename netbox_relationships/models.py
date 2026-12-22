@@ -41,27 +41,27 @@ class RelationshipType(OrganizationalModel):
     """A kind of link, such as "Depends on" or "Runs on"."""
     forward_label = models.CharField(
         verbose_name=_('forward label'), max_length=100,
-        help_text=_('Read from source to target, such as "depends on".'),
+        help_text=_('The text from source to target, for example "depends on".'),
     )
     reverse_label = models.CharField(
         verbose_name=_('reverse label'), max_length=100,
-        help_text=_('Read from target to source, such as "is required by".'),
+        help_text=_('The text from target to source, for example "is required by".'),
     )
     category = models.CharField(
         verbose_name=_('category'), max_length=30, choices=CategoryChoices, default=CategoryChoices.DEPENDENCY,
     )
     impact = models.CharField(
         verbose_name=_('impact'), max_length=10, choices=ImpactChoices, default=ImpactChoices.HARD,
-        help_text=_('What happens to the source when the target fails. Hard: it goes down. Soft: it is degraded. '
-                    'None: nothing.'),
+        help_text=_('The effect on the source when the target fails. Hard: the source goes down. Soft: the '
+                    'source is degraded. None: no effect.'),
     )
     symmetric = models.BooleanField(
         verbose_name=_('symmetric'), default=False,
-        help_text=_('A peer link with no direction. Both ends are treated the same.'),
+        help_text=_('A relationship without a direction. Both objects are treated the same.'),
     )
     allow_cycles = models.BooleanField(
         verbose_name=_('allow loops'), default=False,
-        help_text=_('Allow chains of this type that lead back to where they started.'),
+        help_text=_('Allow a chain of relationships of this type to return to the object where it started.'),
     )
     cardinality = models.CharField(
         verbose_name=_('cardinality'), max_length=20, choices=CardinalityChoices,
@@ -69,15 +69,15 @@ class RelationshipType(OrganizationalModel):
     )
     source_types = models.ManyToManyField(
         to='contenttypes.ContentType', related_name='+', blank=True, verbose_name=_('source types'),
-        help_text=_('Object types allowed as the source. None selected: any.'),
+        help_text=_('The object types that can be the source. Leave blank to allow all object types.'),
     )
     target_types = models.ManyToManyField(
         to='contenttypes.ContentType', related_name='+', blank=True, verbose_name=_('target types'),
-        help_text=_('Object types allowed as the target. None selected: any.'),
+        help_text=_('The object types that can be the target. Leave blank to allow all object types.'),
     )
     require_description = models.BooleanField(
         verbose_name=_('require a reason'), default=False,
-        help_text=_('Every relationship of this type must have a description.'),
+        help_text=_('A description is required for every relationship of this type.'),
     )
     color = ColorField(verbose_name=_('color'), default='9e9e9e')
 
@@ -112,20 +112,23 @@ class Relationship(PrimaryModel):
     )
     impact = models.CharField(
         verbose_name=_('impact'), max_length=10, choices=ImpactChoices, blank=True,
-        help_text=_("What happens to the source when the target fails. Hard: it goes down. Soft: it is degraded. "
-                    "None: nothing. Empty: the type's default."),
+        help_text=_('The effect on the source when the target fails. Hard: the source goes down. Soft: the '
+                    'source is degraded. None: no effect. Leave blank to use the default of the relationship '
+                    'type.'),
     )
     label = models.CharField(
         verbose_name=_('label'), max_length=100, blank=True,
-        help_text=_('What the link is for, in a few words, such as "SQL for reporting". Shown on the graph.'),
+        help_text=_('The purpose of the link in a few words, for example "SQL for reporting". It is shown on '
+                    'the graph.'),
     )
     group = models.CharField(
         verbose_name=_('redundancy group'), max_length=50, blank=True,
-        help_text=_('Links from the same source with the same group name back each other up.'),
+        help_text=_('Links from the same source with the same group name are redundant. If one target fails, '
+                    'the others are used.'),
     )
     group_min = models.PositiveSmallIntegerField(
-        verbose_name=_('needs at least'), default=1,
-        help_text=_('How many targets of the group must work for the source to work.'),
+        verbose_name=_('minimum required'), default=1,
+        help_text=_('How many targets in the group must work for the source to work.'),
     )
 
     clone_fields = (
@@ -185,11 +188,12 @@ class LogicalService(ContactsMixin, PrimaryModel):
     """A business service, application, component or external service."""
     name = models.CharField(verbose_name=_('name'), max_length=100, unique=True)
     kind = models.CharField(
-        verbose_name=_('kind'), max_length=30, choices=ServiceKindChoices, default=ServiceKindChoices.APPLICATION,
+        verbose_name=_('type'), max_length=30, choices=ServiceKindChoices, default=ServiceKindChoices.APPLICATION,
     )
     parent = models.ForeignKey(
         to='self', on_delete=models.SET_NULL, related_name='children', blank=True, null=True,
-        verbose_name=_('part of'), help_text=_('The business service or application this belongs to.'),
+        verbose_name=_('part of'), help_text=_('The business service or application that this service '
+                                               'belongs to.'),
     )
     status = models.CharField(
         verbose_name=_('status'), max_length=20, choices=StatusChoices, default=StatusChoices.ACTIVE,
@@ -202,7 +206,7 @@ class LogicalService(ContactsMixin, PrimaryModel):
         verbose_name=_('tenant'),
     )
     link = models.URLField(
-        verbose_name=_('link'), max_length=300, blank=True, help_text=_('Where the service lives or is documented.'),
+        verbose_name=_('link'), max_length=300, blank=True, help_text=_('A link to the service or its documentation.'),
     )
 
     clone_fields = ('kind', 'parent', 'status', 'criticality', 'tenant')
@@ -247,11 +251,12 @@ class NetworkTier(OrganizationalModel):
     """
     level = models.PositiveSmallIntegerField(
         verbose_name=_('level'), unique=True,
-        help_text=_('Position from the top of the network: 1 is the top. Lower tiers have higher numbers.'),
+        help_text=_('The position in the network, starting from the top. Level 1 is the top, and lower tiers '
+                    'have higher numbers.'),
     )
     roles = models.ManyToManyField(
         to='dcim.DeviceRole', related_name='+', blank=True, verbose_name=_('device roles'),
-        help_text=_('Devices with these roles are in this tier. A role can be in one tier only.'),
+        help_text=_('Devices with these roles belong to this tier. A role can belong to only one tier.'),
     )
 
     class Meta:
@@ -277,12 +282,12 @@ class RelationshipRule(PrimaryModel):
     enabled = models.BooleanField(verbose_name=_('enabled'), default=True)
     source_type = models.ForeignKey(
         to='contenttypes.ContentType', on_delete=models.CASCADE, related_name='+', verbose_name=_('object type'),
-        help_text=_('The kind of objects the rule picks.'),
+        help_text=_('The type of objects that the rule applies to.'),
     )
     source_filter = models.CharField(
         verbose_name=_('filter'), max_length=1000, blank=True,
-        help_text=_('Filters as in the address of the list view, such as "role=access-switch&status=active". '
-                    'One more condition on top of the scope rows.'),
+        help_text=_('The filter of an object list, as shown in its address. For example, '
+                    '"role=access-switch&status=active". Objects must match this filter and the scope rows.'),
     )
     direction = models.CharField(
         verbose_name=_('direction'), max_length=10, choices=RuleDirectionChoices,
@@ -299,15 +304,17 @@ class RelationshipRule(PrimaryModel):
     )
     impact = models.CharField(
         verbose_name=_('impact'), max_length=10, choices=ImpactChoices, blank=True,
-        help_text=_("What happens to an object when what it needs fails. Hard: it goes down. Soft: it is degraded. "
-                    "None: nothing. Empty: the type's default."),
+        help_text=_('The effect on an object when a required object fails. Hard: the object goes down. Soft: '
+                    'the object is degraded. None: no effect. Leave blank to use the default of the '
+                    'relationship type.'),
     )
     label = models.CharField(verbose_name=_('label'), max_length=100, blank=True)
     group = models.CharField(
         verbose_name=_('redundancy group'), max_length=50, blank=True,
-        help_text=_('With several targets: they back each other up.'),
+        help_text=_('If there are several targets, they are redundant. If one target fails, the others are '
+                    'used.'),
     )
-    group_min = models.PositiveSmallIntegerField(verbose_name=_('needs at least'), default=1)
+    group_min = models.PositiveSmallIntegerField(verbose_name=_('minimum required'), default=1)
 
     clone_fields = ('source_type', 'direction', 'type', 'status', 'criticality', 'impact', 'group', 'group_min')
 

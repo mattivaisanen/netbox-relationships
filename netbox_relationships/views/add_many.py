@@ -41,7 +41,7 @@ class RelationshipAddManyView(PluginView):
     def get(self, request):
         obj, target_ct = self._context(request)
         if obj is None:
-            messages.warning(request, _('Open this page from an object: its Relationships card or tab.'))
+            messages.warning(request, _('Open this page from the Relationships card or tab of an object.'))
             return redirect('plugins:netbox_relationships:relationship_list')
         form = forms.RelationshipAddManyForm(obj=obj, target_ct=target_ct, initial={
             'direction': request.GET.get('direction', 'needs'), 'target_type': target_ct,
@@ -83,7 +83,7 @@ class RelationshipAddManyView(PluginView):
                     rel.save()
                     created.append(rel)
                 if not errors and not may_add(request.user, created):
-                    errors.append(_('Your permissions do not allow adding these relationships.'))
+                    errors.append(_('You do not have permission to add these relationships.'))
                 if errors:
                     raise ValidationError(errors)
         except ValidationError:
@@ -94,7 +94,8 @@ class RelationshipAddManyView(PluginView):
             messages.success(request, ngettext(
                 'Added %(n)d relationship.', 'Added %(n)d relationships.', len(created)) % {'n': len(created)})
         if skipped:
-            messages.info(request, _('Already linked, left as they are: {names}').format(names=', '.join(skipped)))
+            messages.info(request, _('These objects were already linked and did not change: '
+                                     '{names}').format(names=', '.join(skipped)))
         return redirect(safe_return_url(request, obj))
 
 

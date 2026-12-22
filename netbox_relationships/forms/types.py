@@ -23,11 +23,11 @@ class RelationshipTypeForm(OrganizationalModelForm):
     slug = SlugField()
     source_types = ContentTypeMultipleChoiceField(
         label=_('Source types'), queryset=ContentType.objects.none(), required=False,
-        help_text=_('Leave empty to allow any object.'),
+        help_text=_('Leave blank to allow all object types.'),
     )
     target_types = ContentTypeMultipleChoiceField(
         label=_('Target types'), queryset=ContentType.objects.none(), required=False,
-        help_text=_('Leave empty to allow any object.'),
+        help_text=_('Leave blank to allow all object types.'),
     )
 
     fieldsets = (

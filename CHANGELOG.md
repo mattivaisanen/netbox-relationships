@@ -33,6 +33,7 @@ Changed:
   use the same capitals as NetBox.
 - The dependency graph uses NetBox's colors for links worked out from
   NetBox data. Colors picked on a relationship type stay as they are.
+- An empty list of relationships says what a relationship is for.
 
 Fixed:
 

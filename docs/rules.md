@@ -6,8 +6,7 @@ object starts or stops matching, its link appears or goes away.
 
 Typical uses:
 
-- every virtual machine tagged `badge-access` needs the access-control
-  server,
+- every virtual machine tagged `needs-dns` needs the DNS server,
 - every device with the role `access-point` needs the wireless controller,
 - every VM in one site needs that site's two DNS servers (as a redundancy
   group: losing one leaves the VMs at risk).
@@ -33,6 +32,12 @@ Typical uses:
 
 The **Result** card under the scope shows what the rule picks while you
 edit it.
+
+The form edits targets of one type. Targets of other types, added through
+the REST API, are kept, and so are targets and scope objects you may not
+view; the form says how many.
+
+The rule's change log shows its targets and scope with every change.
 
 ## How scope rows combine
 

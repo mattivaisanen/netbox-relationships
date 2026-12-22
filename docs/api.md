@@ -1,7 +1,9 @@
 # REST API
 
 Everything is under `/api/plugins/relationships/` and uses NetBox API
-tokens and permissions.
+tokens and permissions. Relationships a user may not view are left out.
+Where a user may not view an object, `source` or `target` is `null` and
+`display` says "Hidden object".
 
 ## Models
 
@@ -80,7 +82,9 @@ POST /api/plugins/relationships/impact/
 
 The answer has `failed`, `affected` (each with `state`: `down`,
 `degraded` or `at_risk`, `hops` and `chain`), a `summary` (counts,
-business services, owners, tenants), `truncated`, and `links`: for each
+business services, owners, tenants), `truncated`, `hidden_links` (`true`
+when some relationships are hidden from the user, so the result may be
+incomplete), and `links`: for each
 failed object that affected nothing, how many links it has and how many
 carry impact.
 

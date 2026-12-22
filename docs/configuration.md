@@ -21,6 +21,7 @@ PLUGINS_CONFIG = {
 | `gateway_position` | `None` | `'first'` or `'last'`: also treat that usable address of each prefix as its gateway, when it exists. |
 | `refresh_in_background` | `True` | Work out network links in the background worker after a change. `False`: right after each save. |
 | `refresh_delay` | `5` | Seconds to wait before a background refresh, so a burst of changes shares one run. |
+| `job_timeout` | `1800` | Longest a rebuild or refresh may run in the background worker, in seconds. |
 | `network_tiers` | `[]` | Optional override: device role slugs from the top of the network down, one list per tier. Not used while any tier exists under **Relationships → Network Tiers**. See [Network tiers](#network-tiers). |
 | `tier_endpoints` | `True` | With tiers set, devices whose role is in no tier sit below the last tier. |
 | `uplink_tag` | `'uplink'` | Interface tag that means "this device needs the far end of this cable". |
@@ -31,7 +32,8 @@ PLUGINS_CONFIG = {
 | `include_planned_in_impact` | `False` | Count *planned* relationships in impact analysis by default. |
 | `layers` | `{}` | Service map layer per object type, for example `{'dcim.device': 'network'}`. Layers: `business`, `workload`, `compute`, `network`, `facility`. |
 
-Changes to `object_types` need a NetBox restart.
+Restart NetBox and its worker after a change. For a value that can't be used,
+`python manage.py check` prints a warning and the default is used.
 
 ## Derived links
 

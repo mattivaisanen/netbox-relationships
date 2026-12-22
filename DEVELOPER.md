@@ -4,10 +4,9 @@ How the plugin is put together, and why.
 
 ## Ground rules
 
-- **NetBox 4.7+ only**, through documented plugin extension points:
-  generic views, `register_model_view`, `PluginTemplateExtension`,
-  `get_model_urls`, NetBox's form, table, filter set and REST API base
-  classes. No monkey-patching.
+- **NetBox 4.7+ only**, through plugin extension points where they exist.
+  No monkey-patching. The internals it reads are listed under
+  [NetBox internals](#netbox-internals).
 - **No dependencies** beyond NetBox. Cytoscape.js 3.30.2 is bundled in
   `assets/` and served by the plugin, so `collectstatic` is not needed.
 - **NetBox's own tables are never changed.** Objects are referred to by
@@ -18,6 +17,7 @@ How the plugin is put together, and why.
 
 | Module | Responsibility |
 |---|---|
+| `access.py` | What a user may see: objects, relationships and names. Every page and API answer goes through it. |
 | `models.py` | `RelationshipType`, `Relationship`, `LogicalService`, `NetworkTier`, `RelationshipRule`, `RuleTarget` and the `EdgeIndex` table. |
 | `validation.py` | Checks run by `Relationship.clean()`: allowed types, self links, duplicates, cardinality, loops. |
 | `derived.py` | Providers that read links from NetBox data (VM → cluster, cables, power, ...). Each one lists the models it watches. |
@@ -37,8 +37,9 @@ How the plugin is put together, and why.
 | `servicemap.py` | Sorts a business service's graph into layers. |
 | `tabs.py`, `template_content.py` | Tabs, card and Impact button on other models' pages. |
 | `assets.py`, `assets/` | Cytoscape.js, `graph.js` (draws the graph, layered layout, export), `addmany.js` (the add-several form) and `graph.css`. |
-| `views.py`, `forms.py`, `filtersets.py`, `tables.py`, `urls.py`, `navigation.py`, `search.py`, `api/` | Standard NetBox UI and REST API. |
-| `settings.py`, `constants.py`, `choices.py` | Settings access, fixed lists, choice sets. |
+| `views/`, `forms/` | Pages and forms, one module per subject. Pages outside NetBox's generic views extend `views.base.PluginView`, which checks their permission. |
+| `filtersets.py`, `tables.py`, `urls.py`, `navigation.py`, `search.py`, `api/` | Standard NetBox UI and REST API. |
+| `settings.py`, `constants.py`, `choices.py`, `lookups.py` | Settings with their checks, fixed lists, choice sets, models by label. |
 
 ## The edge index
 
@@ -56,7 +57,7 @@ except the impact of relationships that set their own.
 
 Rows also carry a redundancy `group` and `group_min` (see Impact), a
 `link_count` (parallel cables folded into one link) and a `note` (a
-relationship's label, or "2 cables").
+relationship's label, or the interfaces at both ends of a cable).
 
 The index is a cache. If it is ever wrong, `rebuild_relationship_index`
 rebuilds it from scratch; the nightly job does the same.
@@ -78,6 +79,20 @@ at `max_depth` or after `max_nodes` objects.
 `graph.resolve()` then loads the objects, one query per content type,
 restricted to what the user may view. Objects outside that become hidden
 placeholders with no name.
+
+## Permissions
+
+The index holds everyone's links, so each query on it for a user goes
+through `access.limit_links()`, which leaves out relationships they may not
+view. `Filters(user=...)` does this for walks. A user of `None` (`public.py`
+without a user) sees everything. `access.visible_keys()` looks up a whole
+page of objects at once and remembers the answer for the request.
+
+Leaving links out can make an impact result look better than it is, so
+`impact.analyse()` sets `hidden_links` when any exist.
+
+`str(relationship)` holds both names. NetBox itself shows it in the change
+log and on delete pages, where it is not limited.
 
 ## Network topology
 
@@ -111,7 +126,13 @@ commit (`signals.schedule_rule_refresh`).
 `rules.py` resolves a rule's filter through the source model's NetBox
 filterset (`registry['filtersets']`). Rows carry origin `rule` and the
 rule's pk as owner. A save of any object re-checks only that object
-against enabled rules of its type; saving a rule rewrites that rule's rows.
+against enabled rules of its type; saving a rule, or its relationship type,
+rewrites that rule's rows.
+
+Targets and scope rows are part of the rule's `serialize_object()`, so its
+change log has them. NetBox writes the log when the rule is saved: an edit
+saves the rows first, and `rules.log_new_rule()` adds them to the entry of a
+new rule.
 
 ## Impact
 
@@ -132,7 +153,9 @@ single points of failure. No queries per candidate.
 ## Signals
 
 All receivers are connected from `ready()` with a `dispatch_uid` of the
-form `netbox_relationships:<what>`, and always with a sender.
+form `netbox_relationships:<what>`. All have a sender except the rule check,
+which listens to saves of every model and returns early for models that
+never have links.
 
 - **Deletes.** Any object can be a relationship end, so `pre_delete` is
   connected once per installed model, skipping Django internals, NetBox's
@@ -168,13 +191,31 @@ update (a rejected create deletes the relationship, which drops its row).
 Pending edits and deletes don't change the stored relationship until
 approved, so they need nothing either.
 
+## NetBox internals
+
+These are not documented extension points. Check them on every new NetBox
+minor release:
+
+| Used | Where |
+|---|---|
+| `CablePath.path`, `is_complete`, and `_path` on interfaces and console ports | `topology.py`, `gaps.py` |
+| `CableTermination._device_id` | `derived.py` |
+| `Cluster._site`, `_region`, `_site_group`, `_location` | `scope.py` |
+| `Prefix._depth` | `derived.py` |
+| `registry['filtersets']` | `rules.py`, `forms/rules.py` |
+| `ObjectType.objects.with_feature('bookmarks')` | `forms/common.py` |
+| `netbox.context.current_request` | `access.py`, `rules.py` |
+| `ObjectChange.postchange_data` of the current request | `rules.py` |
+| `restrict_form_fields()`, `count_related()`, `get_field_value()` | `views/`, `forms/` |
+
 ## Tests
 
 `python manage.py test netbox_relationships` from NetBox's `netbox/`
 folder. The suite is small on purpose: validation, index updates,
 impact propagation with redundancy, per-link impact, one derived provider,
 uplinks through a patch panel to a virtual chassis, the uninstall
-command, delete cleanup, rebuild after migrate, the Rebuild button and
-pending relationships (change-approval stubbed out).
+command, delete cleanup, rebuild after migrate, the Rebuild button,
+pending relationships (change-approval stubbed out), a user with limited
+permissions, the rule form with its change log, and settings.
 
 `ruff check .` uses the settings in `pyproject.toml`.

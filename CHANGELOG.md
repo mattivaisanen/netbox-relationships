@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.0 (2026-12-22)
+
+New:
+
+- `job_timeout` setting for background rebuilds (30 minutes; it was
+  NetBox's 5).
+- `manage.py check` warns about wrong settings, and the default is used.
+- The change log of a rule shows its targets and scope.
+
+Changed:
+
+- The impact page needs *view relationship*, the service map needs *view
+  logical service*, and the tabs need *view relationship*. Users without
+  them lose access to these pages.
+- Relationships a user may not view are left out of graphs, All Links, tabs
+  and impact analysis, which says when a result may be incomplete.
+- Names of objects a user may not view show as "Hidden object" in
+  relationship and rule lists, on their pages and in the REST API
+  (`source` and `target` are then `null`).
+- Adding several relationships at once, and adding the common types, follow
+  permissions with constraints.
+- Import accepts the same object types as the form, and only objects the
+  user may view.
+- Needs Python 3.12, as NetBox 4.7 does.
+
+Fixed:
+
+- Editing a rule no longer removes targets of other types.
+- Changing a relationship type updates the links made by rules at once.
+- The relationship types list shows how many relationships each type has.
+- A device role can no longer be put in two network tiers through the REST
+  API or import. Tiers that already share a role keep working until edited.
+- Addresses with an unknown object type or service no longer give a server
+  error.
+- The Gaps page and the rebuild of IP address links are faster on large
+  networks.
+
 ## 0.3.3 (2026-12-21)
 
 Security fix, upgrading is recommended:
